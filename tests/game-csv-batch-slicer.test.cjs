@@ -270,3 +270,48 @@ test('abre pop-up automaticamente ao entrar na etapa 5 com jogadores não identi
     // Reentrar na etapa 5 não dispara pop-up duplicado automaticamente
     assert.equal(h.maybePromptCsvMissingForBlock(5), false);
 });
+
+test('openQuickAddModal não autopreenche nem vincula dados de outro jogador homônimo pelo nome de guerra', () => {
+    const escapeBlock = sliceBetween('const escapeCadastroOption = ', 'const getCadastroJogadoresPositions = ');
+    const quickAddBlock = sliceBetween('const openQuickAddModal = ', 'window.saveQuickAdd = ');
+    const appended = [];
+    const context = {
+        window: {},
+        state: {
+            fixedSeason: '1997',
+            jogadores: [
+                {
+                    id: 99,
+                    id_jogador: 99,
+                    nome_completo: 'Carlos Alberto Carvalho da Silva Júnior',
+                    nome_guerra: 'Carlos',
+                    posicao: 'Atacante',
+                    temporada: '2015',
+                    nascimento: '1995-08-15',
+                    nacionalidade: 'Brasil',
+                    foto: 'https://example.com/carlos-2015.png'
+                }
+            ]
+        },
+        requireAdmin: () => true,
+        setupPasteHandler: () => {},
+        setupAutocomplete: () => {},
+        document: {
+            getElementById: () => null,
+            createElement: () => ({ id: '', className: '', style: {}, innerHTML: '' }),
+            body: { appendChild: (el) => appended.push(el) }
+        }
+    };
+
+    vm.runInNewContext(`${escapeBlock}\n${quickAddBlock}\nglobalThis.openQuickAddModal = openQuickAddModal;`, context);
+    context.openQuickAddModal('jogadores', 'Carlos', null, { temporada: '1997' });
+
+    assert.equal(appended.length, 1);
+    const html = appended[0].innerHTML;
+    assert.match(html, /id="qa-nome-guerra"[^>]*value="Carlos"/);
+    assert.match(html, /id="qa-temporada"[^>]*value="1997"/);
+    assert.doesNotMatch(html, /Carlos Alberto Carvalho/);
+    assert.doesNotMatch(html, /1995-08-15/);
+    assert.doesNotMatch(html, /carlos-2015\.png/);
+    assert.doesNotMatch(html, /value="Atacante"\s+selected/);
+});

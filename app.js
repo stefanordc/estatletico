@@ -3458,19 +3458,6 @@ const openQuickAddModal = (type, initialValue, targetInputId, options = {}) => {
     const defaultPosicao = options.defaultPosicao || '';
     const isPastSeason = defaultSeason !== '' && defaultSeason !== String(new Date().getFullYear());
 
-    // Se o jogador já existe em outra temporada, aproveita dados cadastrais para agilizar.
-    let prefillPlayer = null;
-    if (type === 'jogadores' && initialValue && typeof normalizePlayerLookupName === 'function') {
-        const targetNorm = normalizePlayerLookupName(initialValue);
-        const matches = (state.jogadores || []).filter(p =>
-            normalizePlayerLookupName(p.nome_guerra) === targetNorm
-            && (!defaultPosicao || p.posicao === defaultPosicao)
-        );
-        if (matches.length > 0 && typeof selectMostRecentPlayer === 'function') {
-            prefillPlayer = selectMostRecentPlayer(matches);
-        }
-    }
-
     const tabNames = { adversarios: 'Adversário', estadios: 'Estádio', arbitros: 'Árbitro', competicoes: 'Competição', jogadores: 'Jogador' };
     const name = tabNames[type];
     const existingQuickModal = document.getElementById('quick-add-modal');
@@ -3495,27 +3482,23 @@ const openQuickAddModal = (type, initialValue, targetInputId, options = {}) => {
     } else if(type === 'arbitros') {
         formHtml = `<div class="form-group"><label>Nome *</label><input type="text" id="qa-nome" required value="${safeInitialValue}"></div><div class="form-grid"><div class="form-group"><label>País *</label><input type="text" id="qa-federacao" required value="Brasil"></div></div><div class="form-group"><label>Foto (Cole)</label><div class="paste-area" id="qa-paste-arbitro">Ctrl+V</div><input type="hidden" id="qa-foto"></div>`;
     } else if (type === 'jogadores') {
-        const posVal = defaultPosicao || prefillPlayer?.posicao || '';
-        const nomeCompletoVal = escapeCadastroOption(prefillPlayer?.nome_completo || '');
-        const nascimentoVal = escapeCadastroOption(prefillPlayer?.nascimento || '');
-        const nacionalidadeVal = escapeCadastroOption(prefillPlayer?.nacionalidade || 'Brasil');
-        const fotoVal = prefillPlayer?.foto && !String(prefillPlayer.foto).includes('via.placeholder.com') ? prefillPlayer.foto : '';
+        const posVal = defaultPosicao || '';
         formHtml = `
-            <div class="form-group"><label>Nome Completo *</label><input type="text" id="qa-nome-completo" required value="${nomeCompletoVal}"></div>
+            <div class="form-group"><label>Nome Completo *</label><input type="text" id="qa-nome-completo" required></div>
             <div class="form-group"><label>Nome de Guerra *</label><input type="text" id="qa-nome-guerra" required value="${safeInitialValue}"></div>
             <div class="form-grid">
                 <div class="form-group"><label>Posição *</label><select id="qa-pos" required><option value="">Selecione</option><option value="Goleiro" ${posVal === 'Goleiro' ? 'selected' : ''}>Goleiro</option><option value="Lateral-Direito" ${posVal === 'Lateral-Direito' ? 'selected' : ''}>Lateral-Direito</option><option value="Lateral-Esquerdo" ${posVal === 'Lateral-Esquerdo' ? 'selected' : ''}>Lateral-Esquerdo</option><option value="Zagueiro" ${posVal === 'Zagueiro' ? 'selected' : ''}>Zagueiro</option><option value="Volante" ${posVal === 'Volante' ? 'selected' : ''}>Volante</option><option value="Meia" ${posVal === 'Meia' ? 'selected' : ''}>Meia</option><option value="Atacante" ${posVal === 'Atacante' ? 'selected' : ''}>Atacante</option><option value="Técnico" ${posVal === 'Técnico' ? 'selected' : ''}>Técnico</option></select></div>
                 <div class="form-group"><label>Temporada *</label><input type="text" id="qa-temporada" required value="${escapeCadastroOption(defaultSeason)}"></div>
             </div>
             <div class="form-grid">
-                <div class="form-group"><label>Nascimento</label><input type="date" id="qa-nascimento" value="${nascimentoVal}"></div>
-                <div class="form-group"><label>Nacionalidade *</label><input type="text" id="qa-nacionalidade" required value="${nacionalidadeVal}"></div>
+                <div class="form-group"><label>Nascimento</label><input type="date" id="qa-nascimento"></div>
+                <div class="form-group"><label>Nacionalidade *</label><input type="text" id="qa-nacionalidade" required value="Brasil"></div>
             </div>
             <div class="form-grid">
                 <div class="form-group"><label>Número</label><input type="number" id="qa-numero"></div>
                 <div class="form-group" style="align-self:flex-end; padding-bottom:0.5rem;"><label class="checkbox-inline"><input type="checkbox" id="qa-fora-do-elenco" ${isPastSeason ? 'checked' : ''}> Fora do elenco atual</label></div>
             </div>
-            <div class="form-group"><label>Foto (Cole)</label><div class="paste-area" id="qa-paste-jogador">${fotoVal ? `<img src="${escapeCadastroOption(fotoVal)}" style="max-height:80px;">` : 'Ctrl+V'}</div><input type="hidden" id="qa-foto" value="${escapeCadastroOption(fotoVal)}"></div>
+            <div class="form-group"><label>Foto (Cole)</label><div class="paste-area" id="qa-paste-jogador">Ctrl+V</div><input type="hidden" id="qa-foto"></div>
             <div class="form-group"><label>Observação</label><textarea id="qa-observacao" rows="3"></textarea></div>
         `;
     }
