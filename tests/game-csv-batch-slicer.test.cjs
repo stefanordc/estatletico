@@ -6,6 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const appSource = fs.readFileSync(path.join(__dirname, '../app.js'), 'utf8');
+const csvImportModule = require('../game-csv-import.js');
 
 const sliceBetween = (startMarker, endMarker) => {
     const start = appSource.indexOf(startMarker);
@@ -21,6 +22,7 @@ const createFakeEl = (id = '') => {
     return {
         id,
         innerHTML: '',
+        value: '',
         classList: {
             add: (...c) => c.forEach(x => classes.add(x)),
             remove: (...c) => c.forEach(x => classes.delete(x)),
@@ -32,18 +34,21 @@ const createFakeEl = (id = '') => {
         },
         querySelectorAll: () => [],
         querySelector: () => null,
+        remove() {},
         dispatch(type) {
             for (const fn of listeners.get(type) || []) fn({ target: this });
         }
     };
 };
 
-const createSlicerHarness = (batch, existingJogos = []) => {
+const createSlicerHarness = (batch, existingJogos = [], extraState = {}) => {
     const escapeBlock = sliceBetween('const escapeCadastroOption = ', 'const getCadastroJogadoresPositions = ');
-    const slicerBlock = sliceBetween('const buildGameCsvCatalogs = ', 'const loadBatchGameAtIndex = ');
+    const aliasAndResolverBlock = sliceBetween('const CSV_ALIASES_STORAGE_KEY = ', 'const loadBatchGameAtIndex = ');
 
+    const storage = new Map();
     const slicerEl = createFakeEl('csv-batch-slicer');
     const bannerEl = createFakeEl('csv-missing-banner');
+    const appendedModals = [];
     const buttons = new Map([
         ['csv-batch-slicer', slicerEl],
         ['csv-missing-banner', bannerEl],
@@ -52,26 +57,49 @@ const createSlicerHarness = (batch, existingJogos = []) => {
         ['btn-batch-skip', createFakeEl('btn-batch-skip')],
         ['btn-batch-close', createFakeEl('btn-batch-close')],
         ['btn-csv-missing-close', createFakeEl('btn-csv-missing-close')],
+        ['btn-csv-open-resolver', createFakeEl('btn-csv-open-resolver')],
         ['btn-csv-revalidate', createFakeEl('btn-csv-revalidate')]
     ]);
 
     const loadedIndexes = [];
     const context = {
+        ...csvImportModule,
         state: {
             jogos: existingJogos,
-            adversarios: [],
-            competicoes: [],
-            estadios: [],
-            arbitros: [],
-            jogadores: [],
+            adversarios: extraState.adversarios || [],
+            competicoes: extraState.competicoes || [],
+            estadios: extraState.estadios || [],
+            arbitros: extraState.arbitros || [],
+            jogadores: extraState.jogadores || [],
             editingJogoId: null,
-            csvImportBatch: batch
+            csvImportBatch: batch,
+            currentCsvResolution: extraState.currentCsvResolution || null,
+            csvImportAliases: null
+        },
+        localStorage: {
+            getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+            setItem: (k, v) => storage.set(k, String(v))
         },
         document: {
-            getElementById: (id) => buttons.get(id) || null
+            getElementById: (id) => {
+                if (id === 'csv-missing-resolver-modal') return appendedModals[appendedModals.length - 1] || null;
+                return buttons.get(id) || null;
+            },
+            createElement: () => {
+                const el = createFakeEl();
+                el.remove = () => {
+                    const idx = appendedModals.indexOf(el);
+                    if (idx >= 0) appendedModals.splice(idx, 1);
+                };
+                return el;
+            },
+            body: {
+                appendChild: (el) => appendedModals.push(el)
+            }
         },
         confirm: () => true,
         showToast: () => {},
+        DEFAULT_PLAYER_PHOTO: 'placeholder',
         loadBatchGameAtIndex: (idx) => {
             loadedIndexes.push(idx);
             if (context.state.csvImportBatch) context.state.csvImportBatch.currentIndex = idx;
@@ -79,12 +107,12 @@ const createSlicerHarness = (batch, existingJogos = []) => {
     };
 
     vm.runInNewContext(
-        `${escapeBlock}\n${slicerBlock}\n` +
-        'globalThis.exports = { formatBatchGameShortLabel, formatBatchGameFullLabel, getCsvBatchStats, findNextPendingBatchIndex, renderCsvBatchSlicer, renderCsvMissingBanner };',
+        `${escapeBlock}\n${aliasAndResolverBlock}\n` +
+        'globalThis.exports = { loadCsvAliases, saveCsvAlias, getCsvAliases, getCsvMissingItemsForBlock, getCsvLinkCandidates, formatBatchGameShortLabel, formatBatchGameFullLabel, getCsvBatchStats, findNextPendingBatchIndex, renderCsvBatchSlicer, renderCsvMissingBanner, openCsvMissingResolverModal, maybePromptCsvMissingForBlock };',
         context
     );
 
-    return { ...context.exports, state: context.state, slicerEl, bannerEl, buttons, loadedIndexes };
+    return { ...context.exports, state: context.state, slicerEl, bannerEl, buttons, loadedIndexes, storage, appendedModals };
 };
 
 const makeBatch = () => ({
@@ -148,7 +176,6 @@ test('renderCsvBatchSlicer atualiza contadores, barra de progresso, destaque e a
     assert.match(h.slicerEl.innerHTML, /15\/03 • Atlético 1x1 Valério/);
     assert.match(h.slicerEl.innerHTML, /22\/03 • Social 0x2 Atlético/);
 
-    // Pular marca item atual como skipped e carrega o próximo pendente (#2)
     h.buttons.get('btn-batch-skip').dispatch('click');
     assert.equal(batch.items[1].status, 'skipped');
     assert.deepEqual(h.loadedIndexes, [2]);
@@ -168,4 +195,78 @@ test('renderCsvMissingBanner exibe dados ausentes sem forçar preenchimento e oc
     h.renderCsvMissingBanner([]);
     assert.equal(h.bannerEl.classList.contains('hidden'), true);
     assert.equal(h.bannerEl.innerHTML, '');
+});
+
+test('salva e recarrega vínculos (aliases) no localStorage e separa pendências por etapa do formulário', () => {
+    const h = createSlicerHarness(makeBatch(), [], {
+        jogadores: [
+            { id: 1, nome_guerra: 'Paulo César', posicao: 'Goleiro', temporada: '1996' },
+            { id: 2, nome_guerra: 'Carlos Alberto', posicao: 'Zagueiro', temporada: '1996' },
+            { id: 3, nome_guerra: 'Hulk', posicao: 'Atacante', temporada: '2026' }
+        ]
+    });
+
+    assert.equal(h.saveCsvAlias('jogadores', 'Paulo César Borges', 'Paulo César'), true);
+    assert.equal(h.saveCsvAlias('estadios', 'JK', 'Estádio Juscelino Kubitschek'), true);
+    const reloaded = h.loadCsvAliases();
+    assert.equal(reloaded.jogadores['paulo cesar borges'], 'Paulo César');
+    assert.equal(reloaded.estadios.jk, 'Estádio Juscelino Kubitschek');
+
+    const missing = [
+        { campo: 'Estádio', valor: 'JK' },
+        { campo: 'Visitante', valor: 'Valério' },
+        { campo: 'Árbitro', valor: 'Fulano' },
+        { campo: 'Técnico adversário', valor: 'Geraldinho' },
+        { campo: 'Jogador', valor: 'Carlos' },
+        { campo: 'Jogador', valor: 'David' }
+    ];
+    assert.deepEqual(Array.from(h.getCsvMissingItemsForBlock(missing, 1).map(m => m.campo)), ['Estádio', 'Visitante']);
+    assert.deepEqual(Array.from(h.getCsvMissingItemsForBlock(missing, 2).map(m => m.campo)), ['Árbitro', 'Técnico adversário']);
+    assert.deepEqual(Array.from(h.getCsvMissingItemsForBlock(missing, 5).map(m => m.valor)), ['Carlos', 'David']);
+
+    // Candidatos de jogadores respeitam a temporada do jogo
+    const candidates1996 = Array.from(h.getCsvLinkCandidates('jogadores', '1996').map(c => c.value));
+    assert.deepEqual(candidates1996, ['Carlos Alberto', 'Paulo César']);
+});
+
+test('abre pop-up automaticamente ao entrar na etapa 5 com jogadores não identificados e não repete na mesma etapa', () => {
+    const resolution = {
+        parsed: {},
+        resolved: {
+            match: { temporada: '1996' },
+            skippedPlayers: [
+                { jogador: 'Carlos', titular: true, substituido: false },
+                { jogador: 'David', titular: false, substituido: false }
+            ],
+            missing: [
+                { campo: 'Estádio', valor: 'JK' },
+                { campo: 'Jogador', valor: 'Carlos' },
+                { campo: 'Jogador', valor: 'David' }
+            ]
+        },
+        promptedBlocks: new Set(),
+        manuallyResolved: new Set()
+    };
+
+    const h = createSlicerHarness(makeBatch(), [], {
+        currentCsvResolution: resolution,
+        jogadores: [{ id: 1, nome_guerra: 'Carlos Alberto', posicao: 'Zagueiro', temporada: '1996' }]
+    });
+
+    // Etapa 3 (Pênaltis) não tem pendências -> não abre modal
+    assert.equal(h.maybePromptCsvMissingForBlock(3), false);
+    assert.equal(h.appendedModals.length, 0);
+
+    // Etapa 5 (Escalação) abre modal com Carlos e David (e botões Vincular / Cadastrar)
+    assert.equal(h.maybePromptCsvMissingForBlock(5), true);
+    assert.equal(h.appendedModals.length, 1);
+    const modalHtml = h.appendedModals[0].innerHTML;
+    assert.match(modalHtml, /Jogadores não identificados na Escalação \(2\)/);
+    assert.match(modalHtml, /Carlos/);
+    assert.match(modalHtml, /David/);
+    assert.match(modalHtml, /Vincular/);
+    assert.match(modalHtml, /Cadastrar/);
+
+    // Reentrar na etapa 5 não dispara pop-up duplicado automaticamente
+    assert.equal(h.maybePromptCsvMissingForBlock(5), false);
 });

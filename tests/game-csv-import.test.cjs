@@ -455,3 +455,50 @@ test('resolveGameCsvAgainstCatalogs trata árbitro Não identificado, técnico e
     assert.ok(resolved.missing.some(m => m.campo === 'Jogador' && m.valor === 'Boideiro'));
     assert.ok(resolved.missing.some(m => m.campo === 'Técnico adversário' && m.valor === 'Jurandy Gama Filho'));
 });
+
+test('resolveGameCsvAgainstCatalogs aplica vínculos (aliases) salvos para jogadores, estádio, clube, campeonato, árbitro e técnicos', () => {
+    const row = makeWideRow(
+        ['15/03/1998', 'Mineiro', 'JK', 'Atlético', 'Valério', '1', '1', 'Jeferson Geraldo', '1803', 'Vantuir', 'Geraldinho'],
+        [
+            ['Paulo César Borges', '0', ''], ['Carlos', '0', ''], ['Boideiro', '0', '']
+        ],
+        []
+    );
+    const batch = parseGamesCsv(`${WIDE_HEADER}\n${row}`);
+    const resolved = resolveGameCsvAgainstCatalogs(batch.games[0], {
+        competicoes: [{ campeonato: 'Campeonato Mineiro' }],
+        adversarios: [{ id: 1, clube: 'Atlético' }, { id: 2, clube: 'Valeriodoce' }],
+        estadios: [{ id: 3, nome: 'Estádio Juscelino Kubitschek', estado: 'MG', pais: 'Brasil' }],
+        arbitros: [{ id: 4, nome: 'Jéferson Geraldo Alexandrino', federacao: 'MG' }],
+        jogadores: [
+            { id: 10, id_jogador: 10, nome_guerra: 'Paulo César', posicao: 'Goleiro', temporada: '1998' },
+            { id: 11, id_jogador: 11, nome_guerra: 'Carlos Alberto', posicao: 'Zagueiro', temporada: '1998' },
+            { id: 12, id_jogador: 12, nome_guerra: 'Boiadeiro', posicao: 'Meia', temporada: '1998' },
+            { id: 13, id_jogador: 13, nome_guerra: 'Vantuir Galdino', posicao: 'Técnico', temporada: '1998' }
+        ],
+        tecnicosAdversarios: ['Geraldo Magela'],
+        tecnicosAtletico: [],
+        aliases: {
+            competicoes: { mineiro: 'Campeonato Mineiro' },
+            estadios: { jk: 'Estádio Juscelino Kubitschek' },
+            adversarios: { valerio: 'Valeriodoce' },
+            arbitros: { 'jeferson geraldo': 'Jéferson Geraldo Alexandrino' },
+            tecnicosAtletico: { vantuir: 'Vantuir Galdino' },
+            tecnicosAdversarios: { geraldinho: 'Geraldo Magela' },
+            jogadores: {
+                'paulo cesar borges': 'Paulo César',
+                carlos: 'Carlos Alberto',
+                boideiro: 'Boiadeiro'
+            }
+        }
+    });
+
+    assert.equal(resolved.missing.length, 0);
+    assert.equal(resolved.match.campeonatoResolved, 'Campeonato Mineiro');
+    assert.equal(resolved.match.estadioResolved, 'Estádio Juscelino Kubitschek');
+    assert.equal(resolved.match.visitanteResolved, 'Valeriodoce');
+    assert.equal(resolved.match.arbitroResolved, 'Jéferson Geraldo Alexandrino');
+    assert.equal(resolved.tecnicoAtletico, 'Vantuir Galdino');
+    assert.equal(resolved.tecnicoAdversario, 'Geraldo Magela');
+    assert.deepEqual(resolved.players.map(p => p.jogador), ['Paulo César', 'Carlos Alberto', 'Boiadeiro']);
+});

@@ -683,7 +683,15 @@ const findRegisteredCoachName = (knownNames, rawName) => {
     return matches.length === 1 ? matches[0] : null;
 };
 
+const applyCsvAlias = (aliases, category, rawValue) => {
+    const value = String(rawValue || '').trim();
+    if (!value) return '';
+    const mapped = aliases?.[category]?.[normalizeImportText(value)];
+    return mapped ? String(mapped).trim() : value;
+};
+
 const resolveGameCsvAgainstCatalogs = (parsed, catalogs = {}) => {
+    const aliases = catalogs.aliases || {};
     const missing = [];
     const resolved = {
         match: { ...parsed.match },
@@ -694,10 +702,11 @@ const resolveGameCsvAgainstCatalogs = (parsed, catalogs = {}) => {
         tecnicoAdversario: null
     };
 
-    const tryFill = (label, rawValue, finder) => {
+    const tryFill = (label, rawValue, finder, aliasCategory = null) => {
         const value = String(rawValue || '').trim();
         if (!value) return;
-        const found = finder(value);
+        const lookupValue = aliasCategory ? applyCsvAlias(aliases, aliasCategory, value) : value;
+        const found = finder(lookupValue, value);
         if (found) {
             resolved.filled[label] = found;
         } else {
@@ -721,7 +730,7 @@ const resolveGameCsvAgainstCatalogs = (parsed, catalogs = {}) => {
         if (!competition) return null;
         resolved.match.campeonatoResolved = competition.campeonato;
         return competition.campeonato;
-    });
+    }, 'competicoes');
 
     let stadium = null;
     tryFill('Estádio', parsed.match.estadio, (value) => {
@@ -733,7 +742,7 @@ const resolveGameCsvAgainstCatalogs = (parsed, catalogs = {}) => {
         resolved.match.estadioPais = stadium.pais || '';
         resolved.match.estadioMandante = stadium.mandante || '';
         return stadium.nome;
-    });
+    }, 'estadios');
 
     const atleticoClub = findUniqueByNormalizedName(catalogs.adversarios, 'clube', 'Atlético', { clubStyle: true });
     const atleticoName = atleticoClub?.clube || 'Atlético';
@@ -748,7 +757,7 @@ const resolveGameCsvAgainstCatalogs = (parsed, catalogs = {}) => {
             if (!opponentClub) return null;
             resolved.match.adversarioResolved = opponentClub.clube;
             return opponentClub.clube;
-        });
+        }, 'adversarios');
 
         const opponentName = opponentClub?.clube || '';
         const mando = parsed.match.mandoResolved || parseMandoCell(parsed.match.mando);
@@ -792,7 +801,7 @@ const resolveGameCsvAgainstCatalogs = (parsed, catalogs = {}) => {
         resolved.match.orientationSource = orientationSource;
         if (opponentName) resolved.filled['Adversário'] = opponentName;
     } else {
-        // Formato legado: Mandante + Visitante do CSV.
+        // Formato legado / largo: Mandante + Visitante do CSV.
         let homeClub = null;
         let awayClub = null;
         tryFill('Mandante', parsed.match.mandante, (value) => {
@@ -807,7 +816,7 @@ const resolveGameCsvAgainstCatalogs = (parsed, catalogs = {}) => {
             resolved.match.mandanteResolved = homeClub.clube;
             resolved.match.mandanteId = homeClub.id;
             return homeClub.clube;
-        });
+        }, 'adversarios');
 
         tryFill('Visitante', parsed.match.visitante, (value) => {
             if (isAtleticoClub(value)) {
@@ -821,7 +830,7 @@ const resolveGameCsvAgainstCatalogs = (parsed, catalogs = {}) => {
             resolved.match.visitanteResolved = awayClub.clube;
             resolved.match.visitanteId = awayClub.id;
             return awayClub.clube;
-        });
+        }, 'adversarios');
 
         const opponentFromCsv = isAtleticoClub(parsed.match.mandante)
             ? (awayClub?.clube || resolved.match.visitanteResolved || '')
@@ -844,7 +853,7 @@ const resolveGameCsvAgainstCatalogs = (parsed, catalogs = {}) => {
             resolved.match.arbitroId = referee.id;
             resolved.match.arbitroFederacao = referee.federacao || '';
             return referee.nome;
-        });
+        }, 'arbitros');
     }
 
     if (parsed.match.publicoNaoIdentificado) {
@@ -859,7 +868,7 @@ const resolveGameCsvAgainstCatalogs = (parsed, catalogs = {}) => {
         if (!name) return null;
         resolved.tecnicoAdversario = name;
         return name;
-    });
+    }, 'tecnicosAdversarios');
 
     const tecnicoAtleRaw = coachRow?.tecnicoAtletico || parsed.match.tecnicoAtletico || '';
     if (tecnicoAtleRaw) {
@@ -887,7 +896,7 @@ const resolveGameCsvAgainstCatalogs = (parsed, catalogs = {}) => {
                 return uniqueNames[0];
             }
             return null;
-        });
+        }, 'tecnicosAtletico');
     }
 
     (parsed.warnings || []).forEach(warning => {
@@ -897,9 +906,10 @@ const resolveGameCsvAgainstCatalogs = (parsed, catalogs = {}) => {
     });
 
     parsed.players.forEach(playerRow => {
+        const aliasedName = applyCsvAlias(aliases, 'jogadores', playerRow.jogador);
         const player = findUniquePlayerForSeason(
             catalogs.jogadores,
-            playerRow.jogador,
+            aliasedName,
             parsed.match.temporada
         );
         if (!player) {
@@ -947,6 +957,7 @@ if (typeof module !== 'undefined') {
         findUniqueByNormalizedName,
         findUniquePlayerForSeason,
         findRegisteredCoachName,
+        applyCsvAlias,
         resolveGameCsvAgainstCatalogs,
         isAtleticoClub
     };

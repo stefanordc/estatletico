@@ -85,6 +85,8 @@ const state = {
     // não pode sobrescrever os times pelo mandante cadastrado no estádio.
     csvImportTeamsLocked: false,
     csvImportBatch: null,
+    currentCsvResolution: null,
+    csvImportAliases: null,
     currentPage: 1,
     rowsPerPage: 50,
     sortConfig: { column: null, direction: 'asc', tableId: null },
@@ -3442,58 +3444,91 @@ const setupAutocomplete = (id, sourceKey, field, filterFn = null, onSelect = nul
 
 };
 
-const openQuickAddModal = (type, initialValue, targetInputId) => {
+const openQuickAddModal = (type, initialValue, targetInputId, options = {}) => {
     if (!requireAdmin('Apenas o administrador pode cadastrar informações.')) return;
+
+    window._quickAddCallback = typeof options.onSaved === 'function' ? options.onSaved : null;
+    const safeInitialValue = escapeCadastroOption(initialValue ?? '');
+    const defaultSeason = String(
+        options.temporada
+        || document.getElementById('game-temporada')?.value
+        || state.fixedSeason
+        || new Date().getFullYear()
+    ).trim();
+    const defaultPosicao = options.defaultPosicao || '';
+    const isPastSeason = defaultSeason !== '' && defaultSeason !== String(new Date().getFullYear());
+
+    // Se o jogador já existe em outra temporada, aproveita dados cadastrais para agilizar.
+    let prefillPlayer = null;
+    if (type === 'jogadores' && initialValue && typeof normalizePlayerLookupName === 'function') {
+        const targetNorm = normalizePlayerLookupName(initialValue);
+        const matches = (state.jogadores || []).filter(p =>
+            normalizePlayerLookupName(p.nome_guerra) === targetNorm
+            && (!defaultPosicao || p.posicao === defaultPosicao)
+        );
+        if (matches.length > 0 && typeof selectMostRecentPlayer === 'function') {
+            prefillPlayer = selectMostRecentPlayer(matches);
+        }
+    }
 
     const tabNames = { adversarios: 'Adversário', estadios: 'Estádio', arbitros: 'Árbitro', competicoes: 'Competição', jogadores: 'Jogador' };
     const name = tabNames[type];
+    const existingQuickModal = document.getElementById('quick-add-modal');
+    if (existingQuickModal) existingQuickModal.remove();
+
     const miniModal = document.createElement('div');
     miniModal.id = 'quick-add-modal';
+    miniModal.className = 'modal-overlay';
     miniModal.style.cssText = `
-        position: fixed; inset: 0; z-index: 99999;
+        position: fixed; inset: 0; z-index: 100005;
         background: rgba(0,0,0,0.55);
         display: flex; align-items: center; justify-content: center;
         padding: 1rem;
     `;
     let formHtml = '';
     if(type === 'competicoes') {
-        formHtml = `<div class="form-group"><label>Campeonato *</label><input type="text" id="qa-campeonato" required value="${initialValue}"></div><div class="form-group"><label>Tipo *</label><select id="qa-tipo" required><option value="">Selecione</option><option value="Regional">Regional</option><option value="Nacional">Nacional</option><option value="Internacional">Internacional</option></select></div>`;
+        formHtml = `<div class="form-group"><label>Campeonato *</label><input type="text" id="qa-campeonato" required value="${safeInitialValue}"></div><div class="form-group"><label>Tipo *</label><select id="qa-tipo" required><option value="">Selecione</option><option value="Regional">Regional</option><option value="Nacional">Nacional</option><option value="Internacional">Internacional</option></select></div>`;
     } else if(type === 'estadios') {
-        formHtml = `<div class="form-group"><label>Nome *</label><input type="text" id="qa-nome" required value="${initialValue}"></div><div class="form-grid"><div class="form-group"><label>Estado *</label><input type="text" id="qa-estado" required></div><div class="form-group"><label>País *</label><input type="text" id="qa-pais" required value="Brasil"></div></div><div class="form-group"><label>Mandante</label><input type="text" id="qa-mandante"></div><div class="form-group"><label>Foto (Cole)</label><div class="paste-area" id="qa-paste-estadio">Ctrl+V</div><input type="hidden" id="qa-foto"></div>`;
+        formHtml = `<div class="form-group"><label>Nome *</label><input type="text" id="qa-nome" required value="${safeInitialValue}"></div><div class="form-grid"><div class="form-group"><label>Estado *</label><input type="text" id="qa-estado" required></div><div class="form-group"><label>País *</label><input type="text" id="qa-pais" required value="Brasil"></div></div><div class="form-group"><label>Mandante</label><input type="text" id="qa-mandante"></div><div class="form-group"><label>Foto (Cole)</label><div class="paste-area" id="qa-paste-estadio">Ctrl+V</div><input type="hidden" id="qa-foto"></div>`;
     } else if(type === 'adversarios') {
-        formHtml = `<div class="form-group"><label>Clube *</label><input type="text" id="qa-clube" required value="${initialValue}"></div><div class="form-grid"><div class="form-group"><label>Estado *</label><input type="text" id="qa-estado" required></div><div class="form-group"><label>País *</label><input type="text" id="qa-pais" required value="Brasil"></div></div><div class="form-group"><label>Escudo (Cole)</label><div class="paste-area" id="qa-paste-adversario">Ctrl+V</div><input type="hidden" id="qa-escudo"></div>`;
+        formHtml = `<div class="form-group"><label>Clube *</label><input type="text" id="qa-clube" required value="${safeInitialValue}"></div><div class="form-grid"><div class="form-group"><label>Estado *</label><input type="text" id="qa-estado" required></div><div class="form-group"><label>País *</label><input type="text" id="qa-pais" required value="Brasil"></div></div><div class="form-group"><label>Escudo (Cole)</label><div class="paste-area" id="qa-paste-adversario">Ctrl+V</div><input type="hidden" id="qa-escudo"></div>`;
     } else if(type === 'arbitros') {
-        formHtml = `<div class="form-group"><label>Nome *</label><input type="text" id="qa-nome" required value="${initialValue}"></div><div class="form-grid"><div class="form-group"><label>País *</label><input type="text" id="qa-federacao" required value="Brasil"></div></div><div class="form-group"><label>Foto (Cole)</label><div class="paste-area" id="qa-paste-arbitro">Ctrl+V</div><input type="hidden" id="qa-foto"></div>`;
+        formHtml = `<div class="form-group"><label>Nome *</label><input type="text" id="qa-nome" required value="${safeInitialValue}"></div><div class="form-grid"><div class="form-group"><label>País *</label><input type="text" id="qa-federacao" required value="Brasil"></div></div><div class="form-group"><label>Foto (Cole)</label><div class="paste-area" id="qa-paste-arbitro">Ctrl+V</div><input type="hidden" id="qa-foto"></div>`;
     } else if (type === 'jogadores') {
+        const posVal = defaultPosicao || prefillPlayer?.posicao || '';
+        const nomeCompletoVal = escapeCadastroOption(prefillPlayer?.nome_completo || '');
+        const nascimentoVal = escapeCadastroOption(prefillPlayer?.nascimento || '');
+        const nacionalidadeVal = escapeCadastroOption(prefillPlayer?.nacionalidade || 'Brasil');
+        const fotoVal = prefillPlayer?.foto && !String(prefillPlayer.foto).includes('via.placeholder.com') ? prefillPlayer.foto : '';
         formHtml = `
-            <div class="form-group"><label>Nome Completo *</label><input type="text" id="qa-nome-completo" required></div>
-            <div class="form-group"><label>Nome de Guerra *</label><input type="text" id="qa-nome-guerra" required value="${initialValue}"></div>
+            <div class="form-group"><label>Nome Completo *</label><input type="text" id="qa-nome-completo" required value="${nomeCompletoVal}"></div>
+            <div class="form-group"><label>Nome de Guerra *</label><input type="text" id="qa-nome-guerra" required value="${safeInitialValue}"></div>
             <div class="form-grid">
-                <div class="form-group"><label>Posição *</label><select id="qa-pos" required><option value="">Selecione</option><option value="Goleiro">Goleiro</option><option value="Lateral-Direito">Lateral-Direito</option><option value="Lateral-Esquerdo">Lateral-Esquerdo</option><option value="Zagueiro">Zagueiro</option><option value="Volante">Volante</option><option value="Meia">Meia</option><option value="Atacante">Atacante</option><option value="Técnico">Técnico</option></select></div>
-                <div class="form-group"><label>Temporada *</label><input type="text" id="qa-temporada" required value="${state.fixedSeason || 2026}"></div>
+                <div class="form-group"><label>Posição *</label><select id="qa-pos" required><option value="">Selecione</option><option value="Goleiro" ${posVal === 'Goleiro' ? 'selected' : ''}>Goleiro</option><option value="Lateral-Direito" ${posVal === 'Lateral-Direito' ? 'selected' : ''}>Lateral-Direito</option><option value="Lateral-Esquerdo" ${posVal === 'Lateral-Esquerdo' ? 'selected' : ''}>Lateral-Esquerdo</option><option value="Zagueiro" ${posVal === 'Zagueiro' ? 'selected' : ''}>Zagueiro</option><option value="Volante" ${posVal === 'Volante' ? 'selected' : ''}>Volante</option><option value="Meia" ${posVal === 'Meia' ? 'selected' : ''}>Meia</option><option value="Atacante" ${posVal === 'Atacante' ? 'selected' : ''}>Atacante</option><option value="Técnico" ${posVal === 'Técnico' ? 'selected' : ''}>Técnico</option></select></div>
+                <div class="form-group"><label>Temporada *</label><input type="text" id="qa-temporada" required value="${escapeCadastroOption(defaultSeason)}"></div>
             </div>
             <div class="form-grid">
-                <div class="form-group"><label>Nascimento</label><input type="date" id="qa-nascimento"></div>
-                <div class="form-group"><label>Nacionalidade *</label><input type="text" id="qa-nacionalidade" required value="Brasil"></div>
+                <div class="form-group"><label>Nascimento</label><input type="date" id="qa-nascimento" value="${nascimentoVal}"></div>
+                <div class="form-group"><label>Nacionalidade *</label><input type="text" id="qa-nacionalidade" required value="${nacionalidadeVal}"></div>
             </div>
             <div class="form-grid">
                 <div class="form-group"><label>Número</label><input type="number" id="qa-numero"></div>
-                <div class="form-group" style="align-self:flex-end; padding-bottom:0.5rem;"><label class="checkbox-inline"><input type="checkbox" id="qa-fora-do-elenco"> Fora do elenco atual</label></div>
+                <div class="form-group" style="align-self:flex-end; padding-bottom:0.5rem;"><label class="checkbox-inline"><input type="checkbox" id="qa-fora-do-elenco" ${isPastSeason ? 'checked' : ''}> Fora do elenco atual</label></div>
             </div>
-            <div class="form-group"><label>Foto (Cole)</label><div class="paste-area" id="qa-paste-jogador">Ctrl+V</div><input type="hidden" id="qa-foto"></div>
+            <div class="form-group"><label>Foto (Cole)</label><div class="paste-area" id="qa-paste-jogador">${fotoVal ? `<img src="${escapeCadastroOption(fotoVal)}" style="max-height:80px;">` : 'Ctrl+V'}</div><input type="hidden" id="qa-foto" value="${escapeCadastroOption(fotoVal)}"></div>
             <div class="form-group"><label>Observação</label><textarea id="qa-observacao" rows="3"></textarea></div>
         `;
     }
     miniModal.innerHTML = `
-        <div style="background:white; border-radius:12px; width:100%; max-width:520px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 20px 60px rgba(0,0,0,0.3); overflow:hidden;">
+        <div class="quick-add-dialog" style="background:white; border-radius:12px; width:100%; max-width:520px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 20px 60px rgba(0,0,0,0.3); overflow:hidden;">
             <div class="block-header" style="flex-shrink:0;">
                 <span>Cadastrar Novo ${name}</span>
-                <button onclick="document.getElementById('quick-add-modal').remove()" style="background:none; border:none; cursor:pointer; font-size:1.1rem; color:white;"><i class="fas fa-times"></i></button>
+                <button type="button" onclick="window._quickAddCallback = null; document.getElementById('quick-add-modal')?.remove()" style="background:none; border:none; cursor:pointer; font-size:1.1rem; color:white;"><i class="fas fa-times"></i></button>
             </div>
             <div class="p-4" style="overflow-y:auto; flex:1;">
                 ${formHtml}
                 <div class="flex-end" style="margin-top:2rem;">
-                    <button type="button" class="btn-primary" onclick="saveQuickAdd('${type}', '${targetInputId}')">Salvar e Continuar</button>
+                    <button type="button" class="btn-primary" onclick="saveQuickAdd('${type}', '${targetInputId || ''}')">Salvar e Continuar</button>
                 </div>
             </div>
         </div>
@@ -3559,7 +3594,8 @@ window.saveQuickAdd = async (type, targetInputId) => {
         return;
     }
     state[type].push(item);
-    const inp = document.getElementById(targetInputId); 
+    markTableDataChanged(type);
+    const inp = targetInputId ? document.getElementById(targetInputId) : null;
     if(inp) { 
         inp.value = item.campeonato || item.nome || item.clube || item.nome_guerra; 
         if (type === 'jogadores') inp.dataset.jogadorId = String(item.id);
@@ -3569,7 +3605,10 @@ window.saveQuickAdd = async (type, targetInputId) => {
             updateRefereeInfo();
         }
     }
-    document.getElementById('quick-add-modal').remove();
+    document.getElementById('quick-add-modal')?.remove();
+    const callback = window._quickAddCallback;
+    window._quickAddCallback = null;
+    if (typeof callback === 'function') callback(item);
 };
 
 const findRegisteredReferee = (rawName) => {
@@ -3683,6 +3722,76 @@ const applyCsvTeamsToForm = (match) => {
     }
 };
 
+const CSV_ALIASES_STORAGE_KEY = 'estatletico_csv_aliases_v1';
+const CSV_ALIAS_CATEGORIES = ['jogadores', 'adversarios', 'estadios', 'arbitros', 'competicoes', 'tecnicosAtletico', 'tecnicosAdversarios'];
+
+const createEmptyCsvAliases = () => Object.fromEntries(CSV_ALIAS_CATEGORIES.map(cat => [cat, {}]));
+
+const normalizeCsvAliasKey = (value) => (
+    typeof normalizeImportText === 'function'
+        ? normalizeImportText(value)
+        : String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().replace(/\s+/g, ' ')
+);
+
+const loadCsvAliases = () => {
+    const empty = createEmptyCsvAliases();
+    try {
+        const raw = localStorage.getItem(CSV_ALIASES_STORAGE_KEY);
+        if (!raw) return empty;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object') return empty;
+        CSV_ALIAS_CATEGORIES.forEach(cat => {
+            if (parsed[cat] && typeof parsed[cat] === 'object') {
+                empty[cat] = { ...parsed[cat] };
+            }
+        });
+    } catch (_) {
+        // Ignora localStorage corrompido e inicia limpo.
+    }
+    return empty;
+};
+
+const getCsvAliases = () => {
+    if (!state.csvImportAliases) {
+        state.csvImportAliases = loadCsvAliases();
+    }
+    return state.csvImportAliases;
+};
+
+const saveCsvAlias = (category, rawValue, canonicalValue) => {
+    if (!CSV_ALIAS_CATEGORIES.includes(category)) return false;
+    const key = normalizeCsvAliasKey(rawValue);
+    const target = String(canonicalValue || '').trim();
+    if (!key || !target) return false;
+    const aliases = getCsvAliases();
+    aliases[category][key] = target;
+    try {
+        localStorage.setItem(CSV_ALIASES_STORAGE_KEY, JSON.stringify(aliases));
+    } catch (_) {
+        // Segue funcionando em memória se o storage estiver indisponível.
+    }
+    return true;
+};
+
+const CSV_MISSING_FIELD_META = {
+    'Campeonato': { block: 1, category: 'competicoes', quickAddType: 'competicoes', label: 'Campeonato' },
+    'Estádio': { block: 1, category: 'estadios', quickAddType: 'estadios', label: 'Estádio' },
+    'Adversário': { block: 1, category: 'adversarios', quickAddType: 'adversarios', label: 'Adversário' },
+    'Mandante': { block: 1, category: 'adversarios', quickAddType: 'adversarios', label: 'Mandante' },
+    'Visitante': { block: 1, category: 'adversarios', quickAddType: 'adversarios', label: 'Visitante' },
+    'Árbitro': { block: 2, category: 'arbitros', quickAddType: 'arbitros', label: 'Árbitro' },
+    'Técnico do Atlético': { block: 2, category: 'tecnicosAtletico', quickAddType: 'jogadores', defaultPosicao: 'Técnico', label: 'Técnico do Atlético' },
+    'Técnico adversário': { block: 2, category: 'tecnicosAdversarios', quickAddType: null, allowDirectUse: true, label: 'Técnico adversário' },
+    'Jogador': { block: 5, category: 'jogadores', quickAddType: 'jogadores', label: 'Jogador' },
+    'Substituição': { block: 5, category: null, quickAddType: null, label: 'Substituição' }
+};
+
+const CSV_BLOCK_MODAL_TITLES = {
+    1: 'Dados não identificados — Dados Básicos',
+    2: 'Dados não identificados — Arbitragem e Técnicos',
+    5: 'Jogadores não identificados na Escalação'
+};
+
 const buildGameCsvCatalogs = () => ({
     adversarios: state.adversarios,
     competicoes: state.competicoes,
@@ -3690,8 +3799,485 @@ const buildGameCsvCatalogs = () => ({
     arbitros: state.arbitros,
     jogadores: state.jogadores,
     tecnicosAdversarios: state.jogos.map(j => j.tecnicoAdv).filter(Boolean),
-    tecnicosAtletico: state.jogos.map(j => j.tecnicoGalo).filter(Boolean)
+    tecnicosAtletico: state.jogos.map(j => j.tecnicoGalo).filter(Boolean),
+    aliases: getCsvAliases()
 });
+
+const getActiveCsvMissingItems = (resolution = state.currentCsvResolution) => {
+    const missing = resolution?.resolved?.missing || [];
+    const manuallyResolved = resolution?.manuallyResolved;
+    if (!manuallyResolved || !manuallyResolved.size) return missing;
+    return missing.filter(item => !manuallyResolved.has(`${item.campo}|${normalizeCsvAliasKey(item.valor)}`));
+};
+
+const getCsvMissingItemsForBlock = (missing, blockNum) => (
+    (missing || []).filter(item => {
+        const meta = CSV_MISSING_FIELD_META[item.campo];
+        return meta ? meta.block === blockNum : blockNum === 1;
+    })
+);
+
+const getCsvLinkCandidates = (category, season = '') => {
+    const dedup = (items) => {
+        const seen = new Map();
+        items.forEach(item => {
+            const val = String(item?.value || '').trim();
+            if (!val) return;
+            const key = normalizeCsvAliasKey(val);
+            if (!seen.has(key)) seen.set(key, { value: val, label: item.label || val });
+        });
+        return [...seen.values()].sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
+    };
+
+    if (category === 'competicoes') {
+        return dedup((state.competicoes || []).map(c => ({ value: c.campeonato, label: c.campeonato })));
+    }
+    if (category === 'estadios') {
+        return dedup((state.estadios || []).map(e => ({
+            value: e.nome,
+            label: e.estado ? `${e.nome} (${e.estado})` : e.nome
+        })));
+    }
+    if (category === 'adversarios') {
+        return dedup((state.adversarios || []).map(a => ({
+            value: a.clube,
+            label: a.estado ? `${a.clube} (${a.estado})` : a.clube
+        })));
+    }
+    if (category === 'arbitros') {
+        return dedup((state.arbitros || []).map(a => ({
+            value: a.nome,
+            label: a.federacao ? `${a.nome} (${a.federacao})` : a.nome
+        })));
+    }
+    if (category === 'tecnicosAtletico') {
+        const fromGames = (state.jogos || []).map(j => j.tecnicoGalo).filter(Boolean).map(n => ({ value: n, label: n }));
+        const fromRoster = (state.jogadores || [])
+            .filter(p => p.posicao === 'Técnico' && p.nome_guerra)
+            .map(p => ({ value: p.nome_guerra, label: p.nome_guerra }));
+        return dedup([...fromGames, ...fromRoster]);
+    }
+    if (category === 'tecnicosAdversarios') {
+        return dedup((state.jogos || []).map(j => j.tecnicoAdv).filter(Boolean).map(n => ({ value: n, label: n })));
+    }
+    if (category === 'jogadores') {
+        const seasonStr = String(season || document.getElementById('game-temporada')?.value || '').trim();
+        return dedup(
+            (state.jogadores || [])
+                .filter(p => (!seasonStr || String(p.temporada || '').trim() === seasonStr) && p.posicao !== 'Técnico')
+                .map(p => ({
+                    value: p.nome_guerra,
+                    label: p.posicao ? `${p.nome_guerra} (${p.posicao})` : p.nome_guerra
+                }))
+        );
+    }
+    return [];
+};
+
+const getSkippedPlayerRoleHint = (resolution, playerName) => {
+    const skipped = resolution?.resolved?.skippedPlayers || [];
+    const target = normalizeCsvAliasKey(playerName);
+    const entry = skipped.find(p => normalizeCsvAliasKey(p.jogador) === target);
+    if (!entry) return '';
+    if (entry.titular === false) {
+        return entry.substituido ? 'Reserva • Substituído' : 'Reserva';
+    }
+    return entry.substituido ? 'Titular • Substituído' : 'Titular';
+};
+
+const captureLineupRowEdits = () => {
+    const lineupBody = document.getElementById('lineup-galo-body');
+    if (!lineupBody) return { byKey: new Map(), extras: [], totalGs: 0 };
+
+    const byKey = new Map();
+    const rows = [];
+    let totalGs = 0;
+
+    Array.from(lineupBody.querySelectorAll('tr')).forEach(r => {
+        const playerInput = r.querySelector('.line-player-inp');
+        const jogador = playerInput?.value?.trim() || '';
+        if (!jogador) return;
+        const idJogador = playerInput?.dataset.idJogador || '';
+        const jogadorId = playerInput?.dataset.jogadorId || '';
+        const gsInps = r.querySelectorAll('.gs-inp');
+        const gsCount = gsInps.length > 0 ? (Number.parseInt(gsInps[0].value, 10) || 0) : 0;
+        totalGs += gsCount;
+
+        const snapshot = {
+            jogador,
+            jogadorId: jogadorId || undefined,
+            idJogador: idJogador || null,
+            posicao: r.querySelector('.pos-inp')?.value || '',
+            foto: r.querySelector('img')?.src || DEFAULT_PLAYER_PHOTO,
+            golsCount: Number.parseInt(r.querySelector('.goals-inp')?.value, 10) || 0,
+            golsMin: Array.from(r.querySelectorAll('.min-g-inp')).map(i => i.value),
+            golsTempo: Array.from(r.querySelectorAll('.tempo-g-sel')).map(i => i.value),
+            gsCount,
+            gsMin: Array.from(r.querySelectorAll('.min-gs-inp')).map(i => i.value),
+            gsTempo: Array.from(r.querySelectorAll('.tempo-gs-sel')).map(i => i.value),
+            titular: r.querySelector('.titular-ck')?.checked || false,
+            substituido: r.querySelector('.sub-ck')?.checked || false
+        };
+        rows.push(snapshot);
+        if (idJogador) byKey.set(`global:${idJogador}`, snapshot);
+        if (jogadorId) byKey.set(`reg:${jogadorId}`, snapshot);
+        byKey.set(`name:${normalizeCsvAliasKey(jogador)}`, snapshot);
+    });
+
+    return { byKey, rows, totalGs };
+};
+
+const mergeResolvedPlayersIntoLineupTable = (resolved) => {
+    const lineupBody = document.getElementById('lineup-galo-body');
+    if (!lineupBody) return;
+
+    const captured = captureLineupRowEdits();
+    const matchedSnapshots = new Set();
+    const season = document.getElementById('game-temporada')?.value?.trim() || resolved.match?.temporada || '';
+    const targetCount = (Number.parseInt(season, 10) || 0) <= 2019 ? 14 : 16;
+
+    const mergedLineup = (resolved.players || []).map(item => {
+        const existing = (item.idJogador && captured.byKey.get(`global:${item.idJogador}`))
+            || (item.id && captured.byKey.get(`reg:${item.id}`))
+            || captured.byKey.get(`name:${normalizeCsvAliasKey(item.jogador)}`)
+            || null;
+        if (existing) matchedSnapshots.add(existing);
+
+        return {
+            jogador: item.jogador,
+            jogadorId: item.id,
+            idJogador: item.idJogador,
+            posicao: item.posicao,
+            titular: existing ? existing.titular : item.titular,
+            substituido: existing ? existing.substituido : Boolean(item.substituido),
+            golsCount: existing ? existing.golsCount : (item.golsCount || 0),
+            golsMin: existing?.golsMin || [],
+            golsTempo: existing?.golsTempo || [],
+            gsCount: existing ? existing.gsCount : 0,
+            gsMin: existing?.gsMin || [],
+            gsTempo: existing?.gsTempo || [],
+            foto: item.player?.foto || existing?.foto || DEFAULT_PLAYER_PHOTO
+        };
+    });
+
+    // Preserva eventuais jogadores adicionados manualmente que não vieram no CSV.
+    captured.rows.forEach(row => {
+        if (!matchedSnapshots.has(row)) mergedLineup.push(row);
+    });
+
+    lineupBody.innerHTML = '';
+    const rowsToCreate = Math.max(targetCount, mergedLineup.length);
+    for (let i = 0; i < rowsToCreate; i++) {
+        addLineupRow('galo', mergedLineup[i] || null);
+        if (!mergedLineup[i]) {
+            const row = lineupBody.lastElementChild;
+            const titular = row?.querySelector('.titular-ck');
+            if (titular) titular.checked = false;
+        }
+    }
+
+    if (!resolved.match?.hasExplicitSubstitutions) {
+        syncLineupSubstitutionsFromEntries();
+    }
+    if (captured.totalGs === 0) {
+        syncFirstLineupGoalsConceded();
+    }
+};
+
+const syncResolvedCsvSectionToForm = (blockNum = null) => {
+    const resolution = state.currentCsvResolution;
+    if (!resolution?.parsed) return null;
+
+    const resolved = resolveGameCsvAgainstCatalogs(resolution.parsed, buildGameCsvCatalogs());
+    resolution.resolved = resolved;
+    const match = resolved.match || {};
+
+    if (blockNum === null || blockNum === 1) {
+        if (match.campeonatoResolved) {
+            const campInp = document.getElementById('game-campeonato');
+            if (campInp) campInp.value = match.campeonatoResolved;
+        }
+        if (match.estadioResolved) {
+            const estInp = document.getElementById('game-estadio');
+            if (estInp) {
+                estInp.value = match.estadioResolved;
+                if (match.estadioId != null) estInp.dataset.estadioId = String(match.estadioId);
+                if (match.estadioEstado !== undefined) {
+                    const estUf = document.getElementById('game-estadio-estado');
+                    if (estUf) estUf.value = match.estadioEstado || '';
+                }
+                if (match.estadioPais !== undefined) {
+                    const estPais = document.getElementById('game-estadio-pais');
+                    if (estPais) estPais.value = match.estadioPais || '';
+                }
+                updateGameStadiumPhoto();
+            }
+        }
+        state.csvImportTeamsLocked = Boolean(match.mandanteResolved || match.visitanteResolved);
+        applyCsvTeamsToForm(match);
+    }
+
+    if (blockNum === null || blockNum === 2) {
+        if (match.arbitroResolved) {
+            const arb = document.getElementById('game-arbitro');
+            const arbNi = document.getElementById('game-arb-ni');
+            if (arbNi && arb) {
+                arbNi.checked = false;
+                arb.disabled = false;
+                arb.parentElement?.classList.remove('disabled');
+            }
+            if (arb) {
+                arb.value = match.arbitroResolved;
+                if (match.arbitroId != null) arb.dataset.arbitroId = String(match.arbitroId);
+            }
+            if (match.arbitroFederacao) {
+                const fed = document.getElementById('game-arbitro-federacao');
+                if (fed) fed.value = match.arbitroFederacao;
+            }
+            updateRefereeInfo();
+        }
+        if (resolved.tecnicoAtletico) {
+            const tecGalo = document.getElementById('game-tecnico-galo');
+            if (tecGalo) tecGalo.value = resolved.tecnicoAtletico;
+        }
+        if (resolved.tecnicoAdversario) {
+            const tecAdv = document.getElementById('game-tecnico-adv');
+            if (tecAdv) tecAdv.value = resolved.tecnicoAdversario;
+        }
+    }
+
+    if (blockNum === null || blockNum === 5) {
+        mergeResolvedPlayersIntoLineupTable(resolved);
+    }
+
+    renderCsvMissingBanner(getActiveCsvMissingItems(resolution));
+    return resolved;
+};
+
+const closeCsvMissingResolverModal = () => {
+    document.getElementById('csv-missing-resolver-modal')?.remove();
+};
+
+const openCsvMissingResolverModal = (blockNum = null) => {
+    const resolution = state.currentCsvResolution;
+    if (!resolution?.resolved) return;
+
+    const allPending = getActiveCsvMissingItems(resolution);
+    const items = blockNum === null ? allPending : getCsvMissingItemsForBlock(allPending, blockNum);
+    closeCsvMissingResolverModal();
+    if (!items.length) return;
+
+    const season = document.getElementById('game-temporada')?.value?.trim() || resolution.resolved.match?.temporada || '';
+    const titleBase = blockNum !== null
+        ? (CSV_BLOCK_MODAL_TITLES[blockNum] || 'Dados não identificados no CSV')
+        : 'Itens não identificados no CSV';
+
+    const modal = document.createElement('div');
+    modal.id = 'csv-missing-resolver-modal';
+    modal.className = 'modal-overlay csv-resolver-overlay';
+
+    const rowsHtml = items.map((item, idx) => {
+        const meta = CSV_MISSING_FIELD_META[item.campo] || { block: blockNum || 1, category: null, quickAddType: null, label: item.campo };
+        const roleHint = item.campo === 'Jogador' ? getSkippedPlayerRoleHint(resolution, item.valor) : '';
+        const candidates = meta.category ? getCsvLinkCandidates(meta.category, season) : [];
+        const hasCandidates = candidates.length > 0;
+        const linkPlaceholder = meta.category === 'jogadores' && season
+            ? `Vincular a jogador de ${season}...`
+            : 'Vincular a cadastro existente...';
+
+        const linkControl = meta.category
+            ? `
+                <div class="csv-resolver-link-group">
+                    <div class="csv-link-picker">
+                        <input type="text" class="csv-link-input" data-row-idx="${idx}" placeholder="${escapeCadastroOption(hasCandidates ? linkPlaceholder : 'Nenhum cadastrado para vincular')}" autocomplete="off" ${hasCandidates ? '' : 'disabled'}>
+                        <div class="csv-link-dropdown hidden" data-row-idx="${idx}"></div>
+                    </div>
+                    <button type="button" class="btn-primary csv-resolver-btn csv-btn-link" data-row-idx="${idx}" disabled>
+                        <i class="fas fa-link"></i> Vincular
+                    </button>
+                </div>
+            `
+            : '';
+
+        const registerBtn = meta.quickAddType
+            ? `<button type="button" class="btn-secondary csv-resolver-btn csv-btn-register" data-row-idx="${idx}"><i class="fas fa-plus"></i> Cadastrar</button>`
+            : meta.allowDirectUse
+                ? `<button type="button" class="btn-secondary csv-resolver-btn csv-btn-use-direct" data-row-idx="${idx}"><i class="fas fa-check"></i> Usar este nome</button>`
+                : '';
+
+        return `
+            <div class="csv-resolver-row" data-row-idx="${idx}">
+                <div class="csv-resolver-item-info">
+                    <span class="csv-resolver-campo">${escapeCadastroOption(meta.label)}</span>
+                    <strong class="csv-resolver-valor">${escapeCadastroOption(item.valor)}</strong>
+                    ${roleHint ? `<span class="csv-resolver-role">${escapeCadastroOption(roleHint)}</span>` : ''}
+                </div>
+                <div class="csv-resolver-actions">
+                    ${linkControl}
+                    ${registerBtn}
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    modal.innerHTML = `
+        <div class="csv-resolver-dialog" role="dialog" aria-modal="true" aria-labelledby="csv-resolver-title">
+            <div class="csv-resolver-header">
+                <div>
+                    <h3 id="csv-resolver-title"><i class="fas fa-exclamation-triangle"></i> ${escapeCadastroOption(titleBase)} (${items.length})</h3>
+                    <p>Vincule a um registro já cadastrado (salvo automaticamente para próximos CSVs) ou cadastre agora.</p>
+                </div>
+                <button type="button" class="csv-resolver-close" id="btn-csv-resolver-x" aria-label="Fechar">&times;</button>
+            </div>
+            <div class="csv-resolver-body">
+                ${rowsHtml}
+            </div>
+            <div class="csv-resolver-footer">
+                <button type="button" class="btn-secondary" id="btn-csv-resolver-dismiss">Continuar sem resolver restantes</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(modal);
+
+    const reopenOrClose = (resolvedMessage) => {
+        syncResolvedCsvSectionToForm(blockNum);
+        const remainingAll = getActiveCsvMissingItems(state.currentCsvResolution);
+        const remainingForModal = blockNum === null
+            ? remainingAll
+            : getCsvMissingItemsForBlock(remainingAll, blockNum);
+        if (resolvedMessage) showToast(resolvedMessage, 'success');
+        if (remainingForModal.length > 0) {
+            openCsvMissingResolverModal(blockNum);
+        } else {
+            closeCsvMissingResolverModal();
+            showToast('Todos os itens desta etapa foram resolvidos!', 'success');
+        }
+    };
+
+    items.forEach((item, idx) => {
+        const meta = CSV_MISSING_FIELD_META[item.campo] || {};
+        const rowEl = modal.querySelector(`.csv-resolver-row[data-row-idx="${idx}"]`);
+        if (!rowEl) return;
+
+        if (meta.category) {
+            const candidates = getCsvLinkCandidates(meta.category, season);
+            const inputEl = rowEl.querySelector('.csv-link-input');
+            const dropdownEl = rowEl.querySelector('.csv-link-dropdown');
+            const linkBtn = rowEl.querySelector('.csv-btn-link');
+            let selectedCanonical = '';
+
+            const renderDropdown = (query = '') => {
+                if (!dropdownEl) return;
+                const normQuery = normalizeCsvAliasKey(query);
+                const filtered = normQuery
+                    ? candidates.filter(c => normalizeCsvAliasKey(c.label).includes(normQuery) || normalizeCsvAliasKey(c.value).includes(normQuery))
+                    : candidates;
+                const slice = filtered.slice(0, 40);
+                if (!slice.length) {
+                    dropdownEl.innerHTML = '<div class="csv-link-empty">Nenhum cadastro encontrado</div>';
+                } else {
+                    dropdownEl.innerHTML = slice.map(c =>
+                        `<button type="button" class="csv-link-option" data-value="${escapeCadastroOption(c.value)}">${escapeCadastroOption(c.label)}</button>`
+                    ).join('');
+                    dropdownEl.querySelectorAll('.csv-link-option').forEach(optBtn => {
+                        optBtn.addEventListener('mousedown', (ev) => {
+                            ev.preventDefault();
+                            selectedCanonical = optBtn.dataset.value || '';
+                            if (inputEl) inputEl.value = selectedCanonical;
+                            if (linkBtn) linkBtn.disabled = !selectedCanonical;
+                            dropdownEl.classList.add('hidden');
+                        });
+                    });
+                }
+                dropdownEl.classList.remove('hidden');
+            };
+
+            const resolveTypedCandidate = (val) => {
+                const norm = normalizeCsvAliasKey(val);
+                if (!norm) return '';
+                const exact = candidates.find(c => normalizeCsvAliasKey(c.value) === norm || normalizeCsvAliasKey(c.label) === norm);
+                return exact ? exact.value : '';
+            };
+
+            inputEl?.addEventListener('focus', () => renderDropdown(inputEl.value));
+            inputEl?.addEventListener('input', () => {
+                selectedCanonical = resolveTypedCandidate(inputEl.value);
+                if (linkBtn) linkBtn.disabled = !selectedCanonical;
+                renderDropdown(inputEl.value);
+            });
+            inputEl?.addEventListener('blur', () => {
+                setTimeout(() => dropdownEl?.classList.add('hidden'), 150);
+            });
+            inputEl?.addEventListener('keydown', (ev) => {
+                if (ev.key === 'Enter') {
+                    ev.preventDefault();
+                    if (!selectedCanonical) {
+                        const firstOpt = dropdownEl?.querySelector('.csv-link-option');
+                        if (firstOpt) {
+                            selectedCanonical = firstOpt.dataset.value || '';
+                            inputEl.value = selectedCanonical;
+                            if (linkBtn) linkBtn.disabled = !selectedCanonical;
+                        }
+                    }
+                    if (selectedCanonical) linkBtn?.click();
+                }
+            });
+
+            linkBtn?.addEventListener('click', () => {
+                const target = selectedCanonical || resolveTypedCandidate(inputEl?.value || '');
+                if (!target) {
+                    showToast('Selecione um registro existente na lista para vincular.', 'error');
+                    return;
+                }
+                saveCsvAlias(meta.category, item.valor, target);
+                reopenOrClose(`Vínculo salvo: "${item.valor}" → "${target}"`);
+            });
+        }
+
+        const registerBtn = rowEl.querySelector('.csv-btn-register');
+        registerBtn?.addEventListener('click', () => {
+            openQuickAddModal(meta.quickAddType, item.valor, null, {
+                temporada: season,
+                defaultPosicao: meta.defaultPosicao || '',
+                onSaved: (createdItem) => {
+                    const savedName = createdItem.campeonato || createdItem.nome || createdItem.clube || createdItem.nome_guerra || '';
+                    if (meta.category && savedName && normalizeCsvAliasKey(savedName) !== normalizeCsvAliasKey(item.valor)) {
+                        saveCsvAlias(meta.category, item.valor, savedName);
+                    }
+                    reopenOrClose(`${meta.label} "${savedName || item.valor}" cadastrado e aplicado!`);
+                }
+            });
+        });
+
+        const useDirectBtn = rowEl.querySelector('.csv-btn-use-direct');
+        useDirectBtn?.addEventListener('click', () => {
+            if (item.campo === 'Técnico adversário') {
+                const tecAdv = document.getElementById('game-tecnico-adv');
+                if (tecAdv) tecAdv.value = item.valor;
+            }
+            if (state.currentCsvResolution) {
+                state.currentCsvResolution.manuallyResolved.add(`${item.campo}|${normalizeCsvAliasKey(item.valor)}`);
+            }
+            reopenOrClose(`"${item.valor}" aplicado ao jogo.`);
+        });
+    });
+
+    document.getElementById('btn-csv-resolver-x')?.addEventListener('click', closeCsvMissingResolverModal);
+    document.getElementById('btn-csv-resolver-dismiss')?.addEventListener('click', closeCsvMissingResolverModal);
+};
+
+const maybePromptCsvMissingForBlock = (blockNum) => {
+    const resolution = state.currentCsvResolution;
+    if (!resolution?.resolved || state.editingJogoId) return false;
+    if (resolution.promptedBlocks.has(blockNum)) return false;
+
+    const pendingForBlock = getCsvMissingItemsForBlock(getActiveCsvMissingItems(resolution), blockNum);
+    if (!pendingForBlock.length) return false;
+
+    resolution.promptedBlocks.add(blockNum);
+    openCsvMissingResolverModal(blockNum);
+    return true;
+};
 
 const formatBatchGameShortLabel = (parsedGame) => {
     const match = parsedGame?.match || {};
@@ -3758,6 +4344,9 @@ const renderCsvMissingBanner = (missing) => {
     const itemsHtml = missing.map(item =>
         `<span class="csv-missing-chip"><strong>${escapeCadastroOption(item.campo)}:</strong> ${escapeCadastroOption(item.valor)}</span>`
     ).join('');
+    const resolveBtn = state.currentCsvResolution
+        ? '<button type="button" class="btn-primary csv-missing-revalidate" id="btn-csv-open-resolver"><i class="fas fa-link"></i> Resolver / Vincular</button>'
+        : '';
     const revalidateBtn = state.csvImportBatch
         ? '<button type="button" class="btn-secondary csv-missing-revalidate" id="btn-csv-revalidate"><i class="fas fa-sync-alt"></i> Revalidar</button>'
         : '';
@@ -3766,9 +4355,10 @@ const renderCsvMissingBanner = (missing) => {
         <div class="csv-missing-header">
             <div class="csv-missing-title">
                 <i class="fas fa-exclamation-triangle"></i>
-                <span>Dados do CSV não encontrados no cadastro (${missing.length}) — não foram forçados, preencha manualmente:</span>
+                <span>Dados do CSV não encontrados no cadastro (${missing.length}) — não foram forçados, vincule ou cadastre:</span>
             </div>
             <div class="csv-missing-actions">
+                ${resolveBtn}
                 ${revalidateBtn}
                 <button type="button" class="csv-missing-close" id="btn-csv-missing-close" aria-label="Ocultar aviso">&times;</button>
             </div>
@@ -3779,6 +4369,9 @@ const renderCsvMissingBanner = (missing) => {
 
     document.getElementById('btn-csv-missing-close')?.addEventListener('click', () => {
         banner.classList.add('hidden');
+    });
+    document.getElementById('btn-csv-open-resolver')?.addEventListener('click', () => {
+        openCsvMissingResolverModal(null);
     });
     document.getElementById('btn-csv-revalidate')?.addEventListener('click', () => {
         if (!state.csvImportBatch) return;
@@ -3908,9 +4501,15 @@ const loadBatchGameAtIndex = (index, { targetBlock = 1 } = {}) => {
 
     const item = batch.items[index];
     const resolved = resolveGameCsvAgainstCatalogs(item.parsed, buildGameCsvCatalogs());
+    state.currentCsvResolution = {
+        parsed: item.parsed,
+        resolved,
+        promptedBlocks: new Set(),
+        manuallyResolved: new Set()
+    };
     applyResolvedGameCsvToForm(resolved);
     renderCsvBatchSlicer();
-    renderCsvMissingBanner(resolved.missing);
+    renderCsvMissingBanner(getActiveCsvMissingItems(state.currentCsvResolution));
 
     const status = document.getElementById('game-csv-status');
     if (status) {
@@ -4090,9 +4689,15 @@ const applyGameCsvImportAndAdvance = () => {
 
     const firstGame = state.csvImportBatch.items[0].parsed;
     const resolved = resolveGameCsvAgainstCatalogs(firstGame, buildGameCsvCatalogs());
+    state.currentCsvResolution = {
+        parsed: firstGame,
+        resolved,
+        promptedBlocks: new Set(),
+        manuallyResolved: new Set()
+    };
     applyResolvedGameCsvToForm(resolved);
     renderCsvBatchSlicer();
-    renderCsvMissingBanner(resolved.missing);
+    renderCsvMissingBanner(getActiveCsvMissingItems(state.currentCsvResolution));
 
     const totalGames = state.csvImportBatch.items.length;
     const foundPlayers = resolved.players.length;
@@ -4121,8 +4726,10 @@ const renderNovoJogoPage = (jogoToEdit = null, options = {}) => {
     state.isFormActive = true; // Ativa trava de segurança
     state.editingJogoId = jogoToEdit ? jogoToEdit.id : null;
     state.csvImportTeamsLocked = false;
+    closeCsvMissingResolverModal();
     if (!options.preserveBatch || jogoToEdit) {
         state.csvImportBatch = null;
+        state.currentCsvResolution = null;
     }
     showSection('novo-jogo');
     novoJogoContainer.innerHTML = `
@@ -4266,6 +4873,7 @@ const renderNovoJogoPage = (jogoToEdit = null, options = {}) => {
     const multiStepForm = document.getElementById('multi-step-form');
     multiStepForm?.addEventListener('keydown', event => {
         if (!event.ctrlKey || event.key !== 'Enter') return;
+        if (document.querySelector('#quick-add-modal, #csv-missing-resolver-modal')) return;
 
         const activeBlock = multiStepForm.querySelector('.form-block.active');
         const currentBlock = Number.parseInt(activeBlock?.id.split('-')[1], 10);
@@ -4288,6 +4896,8 @@ const renderNovoJogoPage = (jogoToEdit = null, options = {}) => {
 
     document.getElementById('btn-skip-game-csv')?.addEventListener('click', () => {
         state.csvImportBatch = null;
+        state.currentCsvResolution = null;
+        closeCsvMissingResolverModal();
         renderCsvBatchSlicer();
         renderCsvMissingBanner([]);
         nextBlock(1);
@@ -4426,6 +5036,8 @@ const renderNovoJogoPage = (jogoToEdit = null, options = {}) => {
                 return;
             }
             state.csvImportBatch = null;
+            state.currentCsvResolution = null;
+            closeCsvMissingResolverModal();
             state.isFormActive = false; // Desativa trava ao cancelar/voltar
             showSection('jogos');
         }
@@ -5201,11 +5813,15 @@ const saveNewJogo = () => {
                 showToast(`Jogo salvo (${stats.saved}/${stats.total} inseridos). Próximo jogo carregado!`, 'success');
             } else {
                 state.csvImportBatch = null;
+                state.currentCsvResolution = null;
+                closeCsvMissingResolverModal();
                 state.isFormActive = false;
                 showSection('jogos');
                 showToast(`Lote concluído! ${stats.saved} de ${stats.total} jogo(s) cadastrado(s). Sincronizando...`, 'success');
             }
         } else {
+            state.currentCsvResolution = null;
+            closeCsvMissingResolverModal();
             state.isFormActive = false;
             showSection('jogos');
             showToast(`${actionLabel}. Sincronizando com o banco...`, 'success');
@@ -6521,6 +7137,7 @@ const nextBlock = (n) => {
     document.querySelectorAll('.form-block').forEach(b => b.classList.remove('active'));
     target.classList.add('active');
     window.scrollTo(0,0);
+    maybePromptCsvMissingForBlock(n);
 };
 
 // Também aceita o atalho quando não há um campo focado, como acontece em uma
