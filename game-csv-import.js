@@ -941,6 +941,146 @@ const resolveGameCsvAgainstCatalogs = (parsed, catalogs = {}) => {
     return resolved;
 };
 
+const normalizeCompetitionForCompare = (name) => normalizeImportText(name)
+    .replace(/^campeonato\s+/i, '')
+    .trim();
+
+const getExistingGameOpponentName = (jogo) => {
+    const casa = String(jogo?.casa || '').trim();
+    const fora = String(jogo?.fora || '').trim();
+    if (casa && !isAtleticoClub(casa)) return casa;
+    if (fora && !isAtleticoClub(fora)) return fora;
+    return '';
+};
+
+const doLineupsMatch = (parsedGame, existingLineup, catalogs = {}) => {
+    const aliases = catalogs.aliases || {};
+    const season = parsedGame?.match?.temporada || '';
+    const csvRawPlayers = (parsedGame?.players || []).filter(p => String(p?.jogador || '').trim() !== '');
+    const existingRawPlayers = (existingLineup || []).filter(p =>
+        String(p?.jogador || '').trim() !== '' || (p?.idJogador !== undefined && p?.idJogador !== null && p?.idJogador !== '')
+    );
+
+    if (csvRawPlayers.length === 0 || csvRawPlayers.length !== existingRawPlayers.length) {
+        return false;
+    }
+
+    const csvEntries = csvRawPlayers.map(playerRow => {
+        const aliasedName = applyCsvAlias(aliases, 'jogadores', playerRow.jogador);
+        const resolvedPlayer = findUniquePlayerForSeason(catalogs.jogadores, aliasedName, season);
+        return {
+            id: resolvedPlayer?.id_jogador != null && resolvedPlayer.id_jogador !== '' ? String(resolvedPlayer.id_jogador) : null,
+            name: normalizeImportText(resolvedPlayer?.nome_guerra || aliasedName),
+            rawName: normalizeImportText(playerRow.jogador)
+        };
+    });
+
+    const rosterByGlobalId = new Map();
+    (catalogs.jogadores || []).forEach(p => {
+        if (p?.id_jogador != null && p.id_jogador !== '' && p.nome_guerra) {
+            const key = String(p.id_jogador);
+            if (!rosterByGlobalId.has(key)) rosterByGlobalId.set(key, normalizeImportText(p.nome_guerra));
+        }
+    });
+
+    const existingEntries = existingRawPlayers.map(entry => {
+        const id = entry?.idJogador != null && entry.idJogador !== '' ? String(entry.idJogador) : null;
+        return {
+            id,
+            name: normalizeImportText(entry?.jogador),
+            rosterName: id ? (rosterByGlobalId.get(id) || '') : '',
+            used: false
+        };
+    });
+
+    // Primeiro casa por idJogador (mais preciso para homônimos), depois por nome normalizado.
+    const unmatchedCsv = [];
+    for (const csvEntry of csvEntries) {
+        if (csvEntry.id) {
+            const byId = existingEntries.find(ex => !ex.used && ex.id && ex.id === csvEntry.id);
+            if (byId) {
+                byId.used = true;
+                continue;
+            }
+        }
+        unmatchedCsv.push(csvEntry);
+    }
+
+    for (const csvEntry of unmatchedCsv) {
+        const byName = existingEntries.find(ex => !ex.used && (
+            (csvEntry.name && (ex.name === csvEntry.name || ex.rosterName === csvEntry.name))
+            || (csvEntry.rawName && ex.name === csvEntry.rawName)
+        ));
+        if (!byName) return false;
+        byName.used = true;
+    }
+
+    return true;
+};
+
+const findMatchingExistingGame = (parsedGame, existingJogos = [], catalogs = {}) => {
+    if (!parsedGame?.match || !existingJogos?.length) return null;
+
+    const csvDate = parsedGame.match.dataIso || parseBrazilianDateToIso(parsedGame.match.data);
+    if (!csvDate) return null;
+
+    const aliases = catalogs.aliases || {};
+    const resolved = resolveGameCsvAgainstCatalogs(parsedGame, catalogs);
+
+    const csvCompRaw = resolved.match.campeonatoResolved
+        || applyCsvAlias(aliases, 'competicoes', parsedGame.match.campeonato);
+    const csvComp = normalizeCompetitionForCompare(csvCompRaw);
+
+    const rawOpponent = parsedGame.match.adversario
+        || (isAtleticoClub(parsedGame.match.mandante) ? parsedGame.match.visitante : parsedGame.match.mandante);
+    const csvOpponentRaw = resolved.match.adversarioResolved
+        || applyCsvAlias(aliases, 'adversarios', rawOpponent);
+    const csvOpponentNorm = normalizeClubLookup(csvOpponentRaw);
+    const csvOpponentId = isAtleticoClub(resolved.match.mandanteResolved || parsedGame.match.mandante)
+        ? resolved.match.visitanteId
+        : resolved.match.mandanteId;
+
+    if (!csvComp || (!csvOpponentNorm && csvOpponentId == null)) return null;
+
+    for (const existing of existingJogos) {
+        const existingDate = parseBrazilianDateToIso(existing?.data) || String(existing?.data || '').trim();
+        if (existingDate !== csvDate) continue;
+
+        const existingComp = normalizeCompetitionForCompare(existing?.campeonato);
+        if (existingComp !== csvComp) continue;
+
+        const existingOpponentNorm = normalizeClubLookup(getExistingGameOpponentName(existing));
+        const opponentMatches = (
+            csvOpponentId != null
+            && existing?.adversarioId != null
+            && String(existing.adversarioId) === String(csvOpponentId)
+        ) || (Boolean(csvOpponentNorm) && existingOpponentNorm === csvOpponentNorm);
+        if (!opponentMatches) continue;
+
+        if (doLineupsMatch(parsedGame, existing?.lineupGalo, catalogs)) {
+            return existing;
+        }
+    }
+
+    return null;
+};
+
+const filterNewGamesFromCsvBatch = (games = [], existingJogos = [], catalogs = {}) => {
+    const pendingGames = [];
+    const ignoredGames = [];
+
+    (games || []).forEach(parsed => {
+        const existingJogo = findMatchingExistingGame(parsed, existingJogos, catalogs);
+        if (existingJogo) {
+            ignoredGames.push({ parsed, existingJogo });
+        } else {
+            pendingGames.push(parsed);
+        }
+    });
+
+    return { pendingGames, ignoredGames };
+};
+
 if (typeof module !== 'undefined') {
     module.exports = {
         GAME_CSV_HEADERS,
@@ -959,6 +1099,10 @@ if (typeof module !== 'undefined') {
         findRegisteredCoachName,
         applyCsvAlias,
         resolveGameCsvAgainstCatalogs,
+        normalizeCompetitionForCompare,
+        doLineupsMatch,
+        findMatchingExistingGame,
+        filterNewGamesFromCsvBatch,
         isAtleticoClub
     };
 }

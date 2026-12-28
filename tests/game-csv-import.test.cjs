@@ -7,6 +7,8 @@ const {
     expandPlayerSubstitutionChain,
     parseMandoCell,
     resolveGameCsvAgainstCatalogs,
+    findMatchingExistingGame,
+    filterNewGamesFromCsvBatch,
     findUniquePlayerForSeason,
     findRegisteredCoachName
 } = require('../game-csv-import.js');
@@ -501,4 +503,126 @@ test('resolveGameCsvAgainstCatalogs aplica vínculos (aliases) salvos para jogad
     assert.equal(resolved.tecnicoAtletico, 'Vantuir Galdino');
     assert.equal(resolved.tecnicoAdversario, 'Geraldo Magela');
     assert.deepEqual(resolved.players.map(p => p.jogador), ['Paulo César', 'Carlos Alberto', 'Boiadeiro']);
+});
+
+test('filterNewGamesFromCsvBatch ignora jogos já cadastrados validando data, campeonato, adversário e escalação', () => {
+    const row1 = makeWideRow(
+        ['26/01/1997', 'Amistoso', 'Ronaldo Junqueira', 'Caldense', 'Atlético', '0', '4', 'Paulo Roberto Sales da Silva', '1376', 'Eduardo Amorim', 'Mazinho'],
+        [
+            ['Taffarel', '1', 'Paulo César'], ['Edgar', '0', ''], ['Ademir', '0', ''], ['Carlos', '0', ''],
+            ['Dedé', '1', 'Vitor'], ['Gutemberg', '0', ''], ['Doriva', '0', ''], ['Hernâni', '0', ''],
+            ['Euller', '0', ''], ['Silva', '0', ''], ['Leandro Tavares', '0', '']
+        ],
+        [
+            ['Paulo César', '0', ''], ['Vitor', '0', '']
+        ]
+    );
+    const row2 = makeWideRow(
+        ['02/02/1997', 'Mineiro', 'José Mammoud Abbas', 'Democrata-GV MG', 'Atlético', '1', '2', 'Lincoln Afonso Bicalho', '5058', 'Eduardo Amorim', 'Luis Eduardo'],
+        [
+            ['Taffarel', '0', ''], ['Edgar', '1', 'Juninho Rodrigues'], ['Ademir', '0', ''], ['Gutemberg', '0', ''],
+            ['Dedé', '0', ''], ['Doriva', '0', ''], ['Bruno', '0', ''], ['Alex Oliveira', '0', ''],
+            ['Euller', '0', ''], ['Silva', '0', ''], ['Hernâni', '0', '']
+        ],
+        [
+            ['Juninho Rodrigues', '0', '']
+        ]
+    );
+    const row3 = makeWideRow(
+        ['08/02/1997', 'Mineiro', 'Independência', 'Atlético', 'Valério', '3', '3', 'Cléver Assunção Gonçalves', '3178', 'Eduardo Amorim', 'Geraldinho'],
+        [
+            ['Taffarel', '0', ''], ['Edgar', '0', ''], ['Ademir', '0', ''], ['Vitor', '0', ''],
+            ['Dedé', '0', ''], ['Gutemberg', '0', ''], ['Doriva', '0', ''], ['Alex Oliveira', '0', ''],
+            ['Euller', '0', ''], ['Silva', '0', ''], ['Hernâni', '0', '']
+        ],
+        []
+    );
+
+    const batch = parseGamesCsv(`${WIDE_HEADER}\n${row1}\n${row2}\n${row3}`);
+    const catalogs = {
+        competicoes: [{ campeonato: 'Amistoso' }, { campeonato: 'Campeonato Mineiro' }],
+        adversarios: [
+            { id: 1, clube: 'Atlético' },
+            { id: 2, clube: 'Caldense' },
+            { id: 3, clube: 'Democrata-GV' },
+            { id: 4, clube: 'Valério' }
+        ],
+        estadios: [],
+        arbitros: [],
+        jogadores: [
+            { id: 10, id_jogador: 10, nome_guerra: 'Vítor', posicao: 'Lateral-Esquerdo', temporada: '1997' },
+            { id: 11, id_jogador: 11, nome_guerra: 'Taffarel', posicao: 'Goleiro', temporada: '1997' }
+        ],
+        tecnicosAdversarios: [],
+        tecnicosAtletico: [],
+        aliases: {
+            adversarios: { 'democrata-gv mg': 'Democrata-GV' },
+            jogadores: {}
+        }
+    };
+
+    const existingJogos = [
+        {
+            id: 501,
+            data: '1997-01-26',
+            campeonato: 'Amistoso',
+            casa: 'Caldense',
+            fora: 'Atlético',
+            adversarioId: 2,
+            // Mesma escalação (em ordem diferente e com acento em Vítor)
+            lineupGalo: [
+                { idJogador: 11, jogador: 'Taffarel' },
+                { jogador: 'Edgar' }, { jogador: 'Ademir' }, { jogador: 'Carlos' },
+                { jogador: 'Dedé' }, { jogador: 'Gutemberg' }, { jogador: 'Doriva' },
+                { jogador: 'Hernâni' }, { jogador: 'Euller' }, { jogador: 'Silva' },
+                { jogador: 'Leandro Tavares' }, { jogador: 'Paulo César' },
+                { idJogador: 10, jogador: 'Vítor' }
+            ]
+        },
+        {
+            id: 502,
+            data: '1997-02-02',
+            campeonato: 'Campeonato Mineiro', // casa com "Mineiro"
+            casa: 'Democrata-GV',             // casa com alias "Democrata-GV MG"
+            fora: 'Atlético',
+            adversarioId: 3,
+            lineupGalo: [
+                { idJogador: 11, jogador: 'Taffarel' },
+                { jogador: 'Edgar' }, { jogador: 'Juninho Rodrigues' }, { jogador: 'Ademir' },
+                { jogador: 'Gutemberg' }, { jogador: 'Dedé' }, { jogador: 'Doriva' },
+                { jogador: 'Bruno' }, { jogador: 'Alex Oliveira' }, { jogador: 'Euller' },
+                { jogador: 'Silva' }, { jogador: 'Hernâni' }
+            ]
+        },
+        {
+            id: 503,
+            data: '1997-02-08',
+            campeonato: 'Campeonato Mineiro',
+            casa: 'Atlético',
+            fora: 'Valério',
+            adversarioId: 4,
+            // Escalação diferente (outro jogador no lugar de Hernâni) -> NÃO deve ignorar!
+            lineupGalo: [
+                { idJogador: 11, jogador: 'Taffarel' },
+                { jogador: 'Edgar' }, { jogador: 'Ademir' }, { idJogador: 10, jogador: 'Vítor' },
+                { jogador: 'Dedé' }, { jogador: 'Gutemberg' }, { jogador: 'Doriva' },
+                { jogador: 'Alex Oliveira' }, { jogador: 'Euller' }, { jogador: 'Silva' },
+                { jogador: 'Nilo' }
+            ]
+        }
+    ];
+
+    const { pendingGames, ignoredGames } = filterNewGamesFromCsvBatch(batch.games, existingJogos, catalogs);
+    assert.equal(ignoredGames.length, 2);
+    assert.deepEqual(ignoredGames.map(g => g.existingJogo.id), [501, 502]);
+    assert.equal(pendingGames.length, 1);
+    assert.equal(pendingGames[0].match.dataIso, '1997-02-08');
+
+    // Se o campeonato for diferente na mesma data/adversário/escalação, não ignora
+    const diffComp = findMatchingExistingGame(batch.games[0], [{ ...existingJogos[0], campeonato: 'Mineiro' }], catalogs);
+    assert.equal(diffComp, null);
+
+    // Se o adversário for diferente na mesma data/campeonato/escalação, não ignora
+    const diffAdv = findMatchingExistingGame(batch.games[0], [{ ...existingJogos[0], casa: 'Social', adversarioId: 99 }], catalogs);
+    assert.equal(diffAdv, null);
 });

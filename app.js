@@ -4410,6 +4410,7 @@ const renderCsvBatchSlicer = () => {
                     <span class="csv-slicer-badge is-saved"><i class="fas fa-check-circle"></i> ${stats.saved} inserido(s)</span>
                     <span class="csv-slicer-badge is-pending">${stats.pending} restante(s)</span>
                     ${stats.skipped ? `<span class="csv-slicer-badge is-skipped">${stats.skipped} pulado(s)</span>` : ''}
+                    ${batch.ignoredExistingCount ? `<span class="csv-slicer-badge is-skipped" title="Jogos já cadastrados ignorados automaticamente (data, campeonato, adversário e escalação)"><i class="fas fa-check-double"></i> ${batch.ignoredExistingCount} já cadastrado(s) ignorado(s)</span>` : ''}
                     <span class="csv-slicer-percent">${stats.percent}%</span>
                 </div>
                 <div class="csv-slicer-current">
@@ -4658,11 +4659,28 @@ const applyGameCsvImportAndAdvance = () => {
         return;
     }
 
+    const catalogs = buildGameCsvCatalogs();
+    const { pendingGames, ignoredGames } = typeof filterNewGamesFromCsvBatch === 'function'
+        ? filterNewGamesFromCsvBatch(batchParsed.games, state.jogos, catalogs)
+        : { pendingGames: batchParsed.games, ignoredGames: [] };
+
+    if (!pendingGames.length) {
+        state.csvImportBatch = null;
+        state.currentCsvResolution = null;
+        renderCsvBatchSlicer();
+        renderCsvMissingBanner([]);
+        const msg = `Todos os ${ignoredGames.length} jogo(s) deste CSV já estão cadastrados (validados por data, campeonato, adversário e escalação).`;
+        if (status) status.textContent = msg;
+        showToast(msg, 'info');
+        return;
+    }
+
     state.csvImportBatch = {
         rawText,
         format: batchParsed.format,
         currentIndex: 0,
-        items: batchParsed.games.map((parsed, index) => ({
+        ignoredExistingCount: ignoredGames.length,
+        items: pendingGames.map((parsed, index) => ({
             index,
             parsed,
             status: 'pending',
@@ -4671,7 +4689,7 @@ const applyGameCsvImportAndAdvance = () => {
     };
 
     const firstGame = state.csvImportBatch.items[0].parsed;
-    const resolved = resolveGameCsvAgainstCatalogs(firstGame, buildGameCsvCatalogs());
+    const resolved = resolveGameCsvAgainstCatalogs(firstGame, catalogs);
     state.currentCsvResolution = {
         parsed: firstGame,
         resolved,
@@ -4683,17 +4701,21 @@ const applyGameCsvImportAndAdvance = () => {
     renderCsvMissingBanner(getActiveCsvMissingItems(state.currentCsvResolution));
 
     const totalGames = state.csvImportBatch.items.length;
+    const ignoredCount = ignoredGames.length;
     const foundPlayers = resolved.players.length;
     const skippedPlayers = resolved.skippedPlayers.length;
     if (status) {
-        status.textContent = (totalGames > 1 ? `Lote com ${totalGames} jogos carregado — Jogo 1: ` : 'CSV processado: ')
+        status.textContent = (ignoredCount ? `${ignoredCount} jogo(s) já cadastrado(s) ignorado(s). ` : '')
+            + (totalGames > 1 ? `Lote com ${totalGames} jogo(s) pendente(s) — Jogo 1: ` : 'CSV processado: ')
             + `${foundPlayers} jogador(es) reconhecido(s)`
             + (skippedPlayers ? `, ${skippedPlayers} ignorado(s)` : '')
             + (resolved.missing.length ? `, ${resolved.missing.length} dado(s) sem cadastro` : '')
             + '.';
     }
 
-    if (totalGames > 1) {
+    if (ignoredCount > 0) {
+        showToast(`${ignoredCount} jogo(s) já cadastrado(s) ignorado(s). Carregado ${totalGames} jogo(s) novo(s).`, 'success');
+    } else if (totalGames > 1) {
         showToast(`Lote carregado com ${totalGames} jogos. Revisando jogo 1 de ${totalGames}.`, 'success');
     } else if (foundPlayers || Object.keys(resolved.filled).length) {
         showToast('CSV aplicado. Revise os campos nas próximas telas.', 'success');
@@ -4895,9 +4917,22 @@ const renderNovoJogoPage = (jogoToEdit = null, options = {}) => {
             return;
         }
         const preview = parseGamesCsv(val);
-        status.textContent = preview.ok
-            ? `${preview.games.length} jogo(s) detectado(s) no CSV. Clique em "Processar CSV e avançar".`
-            : preview.error;
+        if (!preview.ok) {
+            status.textContent = preview.error;
+            return;
+        }
+        if (typeof filterNewGamesFromCsvBatch === 'function') {
+            const { pendingGames, ignoredGames } = filterNewGamesFromCsvBatch(preview.games, state.jogos, buildGameCsvCatalogs());
+            if (!pendingGames.length) {
+                status.textContent = `Todos os ${ignoredGames.length} jogo(s) deste CSV já estão cadastrados.`;
+                return;
+            }
+            if (ignoredGames.length > 0) {
+                status.textContent = `${preview.games.length} jogo(s) no CSV (${ignoredGames.length} já cadastrado(s) serão ignorados, ${pendingGames.length} novo(s)). Clique em "Processar CSV e avançar".`;
+                return;
+            }
+        }
+        status.textContent = `${preview.games.length} jogo(s) detectado(s) no CSV. Clique em "Processar CSV e avançar".`;
     });
 
     // Clubes, estádios e arbitragem usam busca normalizada: maiúsculas,
