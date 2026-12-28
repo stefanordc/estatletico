@@ -622,6 +622,12 @@ test('filterNewGamesFromCsvBatch ignora jogos já cadastrados validando data, ca
     const diffComp = findMatchingExistingGame(batch.games[0], [{ ...existingJogos[0], campeonato: 'Mineiro' }], catalogs);
     assert.equal(diffComp, null);
 
+    // Amistoso no CSV casa com Amistoso Nacional e Amistoso Internacional no banco
+    const amistosoNac = findMatchingExistingGame(batch.games[0], [{ ...existingJogos[0], campeonato: 'Amistoso Nacional' }], catalogs);
+    assert.equal(amistosoNac?.id, 501);
+    const amistosoInt = findMatchingExistingGame(batch.games[0], [{ ...existingJogos[0], campeonato: 'Amistoso Internacional' }], catalogs);
+    assert.equal(amistosoInt?.id, 501);
+
     // Se o adversário for diferente na mesma data/campeonato/escalação, não ignora
     const diffAdv = findMatchingExistingGame(batch.games[0], [{ ...existingJogos[0], casa: 'Social', adversarioId: 99 }], catalogs);
     assert.equal(diffAdv, null);

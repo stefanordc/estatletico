@@ -941,9 +941,13 @@ const resolveGameCsvAgainstCatalogs = (parsed, catalogs = {}) => {
     return resolved;
 };
 
-const normalizeCompetitionForCompare = (name) => normalizeImportText(name)
-    .replace(/^campeonato\s+/i, '')
-    .trim();
+const normalizeCompetitionForCompare = (name) => {
+    const cleaned = normalizeImportText(name)
+        .replace(/^campeonato\s+/i, '')
+        .trim();
+    if (/^amistoso\b/i.test(cleaned)) return 'amistoso';
+    return cleaned;
+};
 
 const getExistingGameOpponentName = (jogo) => {
     const casa = String(jogo?.casa || '').trim();
