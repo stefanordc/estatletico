@@ -833,8 +833,8 @@ body.role-user #btn-novo-jogo {
     color: var(--text-muted);
 }
 
-.list-filter-field select {
-    min-width: 150px;
+.list-filter-field select,
+.list-filter-field input {
     height: 38px;
     padding: 0.45rem 0.75rem;
     border-radius: 8px;
@@ -845,7 +845,16 @@ body.role-user #btn-novo-jogo {
     outline: none;
 }
 
-.list-filter-field select:focus {
+.list-filter-field select {
+    min-width: 150px;
+}
+
+.list-filter-field input {
+    width: 130px;
+}
+
+.list-filter-field select:focus,
+.list-filter-field input:focus {
     border-color: var(--primary-color);
 }
 
@@ -2504,7 +2513,8 @@ img, canvas {
 
 /* Search */
 [data-theme="dark"] .search-container input,
-[data-theme="dark"] .list-filter-field select {
+[data-theme="dark"] .list-filter-field select,
+[data-theme="dark"] .list-filter-field input {
     background: var(--card-bg);
     border-color: var(--border-color);
     color: var(--text-main);
@@ -2903,7 +2913,8 @@ html, body {
         flex: 1 1 100%;
     }
 
-    .list-filter-field select {
+    .list-filter-field select,
+    .list-filter-field input {
         width: 100%;
         min-height: 44px;
         height: auto;

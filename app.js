@@ -1169,22 +1169,6 @@ const escapeCadastroOption = (value) => String(value ?? '')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
 
-const getCadastroJogadoresSeasons = (jogadores = state.jogadores, selectedTemporada = '') => {
-    const seasons = new Set(
-        (jogadores || [])
-            .map(j => String(j?.temporada ?? '').trim())
-            .filter(Boolean)
-    );
-    const normalizedSelected = String(selectedTemporada ?? '').trim();
-    if (normalizedSelected) seasons.add(normalizedSelected);
-    return [...seasons].sort((a, b) => {
-        const numA = Number(a);
-        const numB = Number(b);
-        if (Number.isFinite(numA) && Number.isFinite(numB) && numA !== numB) return numB - numA;
-        return b.localeCompare(a, 'pt-BR', { numeric: true });
-    });
-};
-
 const getCadastroJogadoresPositions = (jogadores = state.jogadores, selectedPosicao = '') => {
     const extras = new Set();
     (jogadores || []).forEach(j => {
@@ -1231,11 +1215,11 @@ const getFilteredCadastroRows = (tab, filter, extraFilters = null) => {
     if (tab === 'jogadores') {
         const activeFilters = state.cadastroJogadoresFilters || { search: '', temporada: '', posicao: '' };
         const searchQuery = String(filter !== undefined ? filter : activeFilters.search || '').trim().toLowerCase();
-        const temporadaFilter = String(extraFilters?.temporada ?? activeFilters.temporada ?? '').trim();
+        const temporadaFilter = String(extraFilters?.temporada ?? activeFilters.temporada ?? '').trim().toLowerCase();
         const posicaoFilter = String(extraFilters?.posicao ?? activeFilters.posicao ?? '').trim();
 
         return dataset.filter(item => {
-            if (temporadaFilter && String(item.temporada ?? '').trim() !== temporadaFilter) return false;
+            if (temporadaFilter && !String(item.temporada ?? '').trim().toLowerCase().includes(temporadaFilter)) return false;
             if (posicaoFilter && String(item.posicao ?? '').trim() !== posicaoFilter) return false;
             if (!searchQuery) return true;
             const searchableText = Object.entries(item)
@@ -1253,12 +1237,6 @@ const getFilteredCadastroRows = (tab, filter, extraFilters = null) => {
 
 const refreshCadastroJogadoresFilterOptions = () => {
     const filters = state.cadastroJogadoresFilters || { search: '', temporada: '', posicao: '' };
-    const temporadaSelect = document.getElementById('cad-filter-temporada');
-    if (temporadaSelect) {
-        const seasons = getCadastroJogadoresSeasons(state.jogadores, filters.temporada);
-        temporadaSelect.innerHTML = buildCadastroSelectOptions(seasons, filters.temporada, 'Todas');
-        temporadaSelect.value = filters.temporada || '';
-    }
     const posicaoSelect = document.getElementById('cad-filter-posicao');
     if (posicaoSelect) {
         const positions = getCadastroJogadoresPositions(state.jogadores, filters.posicao);
@@ -1286,7 +1264,6 @@ const updateCadastroJogadoresList = () => {
 
 const renderJogadores = () => {
     const filters = state.cadastroJogadoresFilters || { search: '', temporada: '', posicao: '' };
-    const seasons = getCadastroJogadoresSeasons(state.jogadores, filters.temporada);
     const positions = getCadastroJogadoresPositions(state.jogadores, filters.posicao);
     const initialFiltered = getFilteredCadastroRows('jogadores', filters.search, filters);
     const hasActiveFilters = hasActiveCadastroJogadoresFilters(filters);
@@ -1317,7 +1294,7 @@ const renderJogadores = () => {
                 <div class="list-filters-bar">
                     <div class="list-filter-field">
                         <label for="cad-filter-temporada">Temporada</label>
-                        <select id="cad-filter-temporada" aria-label="Filtrar jogadores por temporada">${buildCadastroSelectOptions(seasons, filters.temporada, 'Todas')}</select>
+                        <input type="text" id="cad-filter-temporada" inputmode="numeric" autocomplete="off" placeholder="Ex: 2026" aria-label="Filtrar jogadores por temporada" value="${escapeCadastroOption(filters.temporada)}">
                     </div>
                     <div class="list-filter-field">
                         <label for="cad-filter-posicao">Posição</label>
@@ -1380,9 +1357,11 @@ const renderJogadores = () => {
 
         saveData('jogadores', [item]); renderTab('jogadores');
     });
-    document.getElementById('cad-filter-temporada')?.addEventListener('change', (e) => {
+    document.getElementById('cad-filter-temporada')?.addEventListener('input', (e) => {
         state.cadastroJogadoresFilters.temporada = e.target.value;
-        updateCadastroJogadoresList();
+        scheduleInputRender('cadastro-temporada-jogadores', () => {
+            updateCadastroJogadoresList();
+        });
     });
     document.getElementById('cad-filter-posicao')?.addEventListener('change', (e) => {
         state.cadastroJogadoresFilters.posicao = e.target.value;
@@ -1390,10 +1369,10 @@ const renderJogadores = () => {
     });
     document.getElementById('cad-jogadores-clear-filters')?.addEventListener('click', () => {
         state.cadastroJogadoresFilters = { search: '', temporada: '', posicao: '' };
-        const temporadaSelect = document.getElementById('cad-filter-temporada');
+        const temporadaInput = document.getElementById('cad-filter-temporada');
         const posicaoSelect = document.getElementById('cad-filter-posicao');
         const searchInput = document.getElementById('search-input');
-        if (temporadaSelect) temporadaSelect.value = '';
+        if (temporadaInput) temporadaInput.value = '';
         if (posicaoSelect) posicaoSelect.value = '';
         if (searchInput) searchInput.value = '';
         refreshCadastroJogadoresFilterOptions();
