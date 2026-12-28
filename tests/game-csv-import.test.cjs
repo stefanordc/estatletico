@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
     parseGameCsv,
+    parseGamesCsv,
     parseBrazilianDateToIso,
     expandPlayerSubstitutionChain,
     parseMandoCell,
@@ -325,4 +326,132 @@ test('CSV com cadeia de substituições resolve jogadores separados', () => {
     assert.equal(resolved.players[2].substituido, false);
     assert.equal(resolved.skippedPlayers.length, 0);
     assert.ok(!resolved.missing.some(item => String(item.valor).includes('Gutierrez)')));
+});
+
+const WIDE_HEADER = [
+    'Data', 'Campeonato', 'Estádio', 'Mandante', 'Visitante',
+    'Gols mandante', 'Gols visitante', 'Árbitro', 'Público',
+    'Técnico Atlético', 'Técnico adversário',
+    ...Array.from({ length: 11 }, (_, i) => [`Titular ${i + 1}`, `Titular ${i + 1} saiu`, `Titular ${i + 1} substituto`]).flat(),
+    ...Array.from({ length: 11 }, (_, i) => [`Reserva ${i + 1}`, `Reserva ${i + 1} saiu`, `Reserva ${i + 1} substituto`]).flat()
+].join('\t');
+
+const makeWideRow = (base, titulares, reservas) => {
+    const padSlots = (list) => Array.from({ length: 11 }, (_, i) => {
+        const entry = list[i] || ['', '', ''];
+        return [entry[0] ?? '', entry[1] ?? '', entry[2] ?? ''];
+    }).flat();
+    return [...base, ...padSlots(titulares), ...padSlots(reservas)].join('\t');
+};
+
+test('parseGamesCsv lê múltiplos jogos no formato largo (1 linha por jogo) com substituições simples e duplas', () => {
+    const row1 = makeWideRow(
+        ['15/03/1998', 'Campeonato Mineiro', 'Mineirão', 'Atlético', 'Valério', '1', '1', 'Jéferson Geraldo Alexandrino', '1803', 'Vantuir Galdino', 'Geraldinho'],
+        [
+            ['Taffarel', '0', ''], ['Bruno', '0', ''], ['Sandro Blum', '0', ''], ['Sandro Barbosa', '0', ''],
+            ['Dedé', '0', ''], ['Pintado', '0', ''], ['Roberto', '1', 'Vitor'], ['Juninho Petrolina', '1', 'Edgar'],
+            ['Lincoln', '0', ''], ['Reinaldo Rosa', '0', ''], ['Nilo', '0', '']
+        ],
+        [
+            ['Vitor', '0', ''], ['Edgar', '0', '']
+        ]
+    );
+    const row2 = makeWideRow(
+        ['31/05/1998', 'Amistoso', 'José Maria de Melo', 'Montes Claros', 'Atlético', '1', '2', 'Evaristo Francisco de Souza', '293', 'Vantuir Galdino', 'Paulo César de Alencar'],
+        [
+            ['Hiran', '0', ''], ['Índio', '0', ''], ['Lima', '1', 'Sandro Blum'], ['Sandro Barbosa', '1', 'Negueti'],
+            ['Dedé', '0', ''], ['Edgar', '0', ''], ['Bruno', '0', ''], ['Cairo', '0', ''],
+            ['Willians', '0', ''], ['Reinaldo Rosa', '0', ''], ['Lincoln', '0', '']
+        ],
+        [
+            ['Sandro Blum', '1', 'Alessandro'], ['Alessandro', '0', ''], ['Negueti', '0', '']
+        ]
+    );
+    const row3 = makeWideRow(
+        ['07/11/1998', 'Amistoso', 'Michel Salup', 'Atlético', 'Sete de Setembro', '4', '1', 'Não identificado', '', 'Carlos Alberto Torres', 'Jurandy Gama Filho'],
+        [
+            ['Émerson', '0', ''], ['Paulo Baier', '0', ''], ['Lima', '0', ''], ['Sandro Barbosa', '0', ''],
+            ['Everaldo', '0', ''], ['Roberto', '0', ''], ['Bruno', '0', ''], ['Boiadeiro', '0', ''],
+            ['Juninho Petrolina', '0', ''], ['Marques', '0', ''], ['Lincoln', '0', '']
+        ],
+        []
+    );
+
+    const batch = parseGamesCsv(`${WIDE_HEADER}\n${row1}\n${row2}\n${row3}`);
+    assert.equal(batch.ok, true);
+    assert.equal(batch.format, 'wide');
+    assert.equal(batch.games.length, 3);
+
+    // Jogo 1: substituições simples posicionadas logo após o titular que saiu
+    const g1 = batch.games[0];
+    assert.equal(g1.match.dataIso, '1998-03-15');
+    assert.equal(g1.match.temporada, '1998');
+    assert.equal(g1.match.golsMandante, 1);
+    assert.equal(g1.match.golsVisitante, 1);
+    assert.equal(g1.match.publico, 1803);
+    assert.equal(g1.match.hasExplicitSubstitutions, true);
+    assert.equal(g1.players.length, 13);
+    assert.equal(g1.players.filter(p => p.titular).length, 11);
+    assert.deepEqual(
+        g1.players.slice(6, 10).map(p => [p.jogador, p.titular, p.substituido]),
+        [
+            ['Roberto', true, true],
+            ['Vitor', false, false],
+            ['Juninho Petrolina', true, true],
+            ['Edgar', false, false]
+        ]
+    );
+
+    // Jogo 2: substituição dupla (Lima -> Sandro Blum -> Alessandro)
+    const g2 = batch.games[1];
+    assert.equal(g2.players.length, 14);
+    assert.deepEqual(
+        g2.players.slice(2, 7).map(p => [p.jogador, p.titular, p.substituido]),
+        [
+            ['Lima', true, true],
+            ['Sandro Blum', false, true],
+            ['Alessandro', false, false],
+            ['Sandro Barbosa', true, true],
+            ['Negueti', false, false]
+        ]
+    );
+
+    // Jogo 3: Árbitro Não identificado e Público vazio
+    const g3 = batch.games[2];
+    assert.equal(g3.match.arbitroNaoIdentificado, true);
+    assert.equal(g3.match.publico, null);
+    assert.equal(g3.match.publicoNaoIdentificado, false);
+});
+
+test('resolveGameCsvAgainstCatalogs trata árbitro Não identificado, técnico em várias temporadas e não força ausentes', () => {
+    const row = makeWideRow(
+        ['07/11/1998', 'Amistoso', 'Michel Salup', 'Atlético', 'Sete de Setembro', '4', '1', 'Não identificado', '', 'Vantuir Galdino', 'Jurandy Gama Filho'],
+        [
+            ['Émerson', '0', ''], ['Boideiro', '0', '']
+        ],
+        []
+    );
+    const batch = parseGamesCsv(`${WIDE_HEADER}\n${row}`);
+    const resolved = resolveGameCsvAgainstCatalogs(batch.games[0], {
+        competicoes: [{ campeonato: 'Amistoso' }],
+        adversarios: [{ id: 1, clube: 'Atlético' }],
+        estadios: [],
+        arbitros: [],
+        jogadores: [
+            { id: 10, id_jogador: 10, nome_guerra: 'Émerson', posicao: 'Goleiro', temporada: '1998' },
+            { id: 20, id_jogador: 20, nome_guerra: 'Vantuir Galdino', posicao: 'Técnico', temporada: '1997' },
+            { id: 21, id_jogador: 20, nome_guerra: 'Vantuir Galdino', posicao: 'Técnico', temporada: '1998' }
+        ],
+        tecnicosAdversarios: [],
+        tecnicosAtletico: []
+    });
+
+    assert.equal(resolved.match.arbitroNaoIdentificado, true);
+    assert.ok(!resolved.missing.some(m => m.campo === 'Árbitro'));
+    assert.equal(resolved.tecnicoAtletico, 'Vantuir Galdino');
+    assert.equal(resolved.tecnicoAdversario, null);
+    assert.ok(resolved.missing.some(m => m.campo === 'Visitante' && m.valor === 'Sete de Setembro'));
+    assert.ok(resolved.missing.some(m => m.campo === 'Estádio' && m.valor === 'Michel Salup'));
+    assert.ok(resolved.missing.some(m => m.campo === 'Jogador' && m.valor === 'Boideiro'));
+    assert.ok(resolved.missing.some(m => m.campo === 'Técnico adversário' && m.valor === 'Jurandy Gama Filho'));
 });

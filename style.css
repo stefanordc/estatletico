@@ -3086,6 +3086,304 @@ html, body {
 .settings-user-row:focus-visible { outline: 2px solid var(--primary-color); }
 #settings-access-panel { margin-top: 1rem; }
 
+/* CSV Batch Slicer (Novo Jogo em Lote) */
+.csv-batch-slicer {
+    position: sticky;
+    top: 0.75rem;
+    z-index: 40;
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 0.9rem 1rem;
+    margin-bottom: 1.25rem;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
+}
+
+.csv-slicer-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.65rem;
+}
+
+.csv-slicer-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 0;
+    flex: 1 1 320px;
+}
+
+.csv-slicer-heading {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.csv-slicer-title {
+    font-weight: 700;
+    font-size: 0.95rem;
+    color: var(--text-main);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.csv-slicer-badge {
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 0.18rem 0.55rem;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+}
+
+.csv-slicer-badge.is-saved {
+    background: rgba(46, 204, 113, 0.15);
+    color: #1e8449;
+}
+
+.csv-slicer-badge.is-pending {
+    background: rgba(52, 152, 219, 0.12);
+    color: #21618c;
+}
+
+.csv-slicer-badge.is-skipped {
+    background: rgba(149, 165, 166, 0.2);
+    color: var(--text-muted);
+}
+
+.csv-slicer-badge.is-warning {
+    background: rgba(243, 156, 18, 0.16);
+    color: #b7791f;
+}
+
+.csv-slicer-percent {
+    font-weight: 700;
+    font-size: 0.85rem;
+    color: var(--text-main);
+}
+
+.csv-slicer-current {
+    font-size: 0.86rem;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.csv-slicer-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.csv-slicer-btn {
+    padding: 0.38rem 0.7rem;
+    font-size: 0.8rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    white-space: nowrap;
+}
+
+.csv-slicer-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.csv-batch-progress-track {
+    width: 100%;
+    height: 8px;
+    border-radius: 999px;
+    background: rgba(128, 128, 128, 0.2);
+    overflow: hidden;
+    margin-bottom: 0.75rem;
+}
+
+.csv-batch-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #2ecc71, #27ae60);
+    transition: width 0.25s ease;
+}
+
+.csv-batch-pills {
+    display: flex;
+    gap: 0.45rem;
+    overflow-x: auto;
+    padding-bottom: 0.25rem;
+    scrollbar-width: thin;
+}
+
+.csv-batch-pill {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.35rem 0.65rem;
+    border-radius: 999px;
+    border: 1px solid var(--border-color);
+    background: transparent;
+    color: var(--text-main);
+    font-size: 0.78rem;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.csv-batch-pill:hover {
+    border-color: var(--primary-color);
+}
+
+.csv-batch-pill .csv-pill-num {
+    font-weight: 700;
+    color: var(--text-muted);
+}
+
+.csv-batch-pill.is-active {
+    background: var(--primary-color);
+    border-color: var(--primary-color);
+    color: var(--secondary-color);
+    font-weight: 600;
+}
+
+.csv-batch-pill.is-active .csv-pill-num {
+    color: rgba(17, 17, 17, 0.8);
+}
+
+.csv-batch-pill.is-saved {
+    background: rgba(46, 204, 113, 0.14);
+    border-color: rgba(46, 204, 113, 0.5);
+    color: #1e8449;
+}
+
+.csv-batch-pill.is-saved.is-active {
+    background: #27ae60;
+    border-color: #27ae60;
+    color: #fff;
+}
+
+.csv-batch-pill.is-skipped {
+    border-style: dashed;
+    opacity: 0.7;
+}
+
+.csv-batch-pill.has-existing {
+    border-color: rgba(243, 156, 18, 0.65);
+}
+
+.csv-missing-banner {
+    background: rgba(243, 156, 18, 0.12);
+    border: 1px solid rgba(243, 156, 18, 0.45);
+    border-radius: 10px;
+    padding: 0.75rem 1rem;
+    margin-bottom: 1.25rem;
+}
+
+.csv-missing-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.5rem;
+}
+
+.csv-missing-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: #9a6700;
+}
+
+.csv-missing-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.csv-missing-revalidate {
+    padding: 0.25rem 0.6rem;
+    font-size: 0.78rem;
+}
+
+.csv-missing-close {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: 1.2rem;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0.1rem 0.35rem;
+}
+
+.csv-missing-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.csv-missing-chip {
+    font-size: 0.78rem;
+    padding: 0.2rem 0.55rem;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.7);
+    border: 1px solid rgba(243, 156, 18, 0.35);
+    color: var(--text-main);
+}
+
+[data-theme="dark"] .csv-batch-slicer {
+    background: #181818;
+    border-color: #2f2f2f;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+[data-theme="dark"] .csv-slicer-badge.is-saved,
+[data-theme="dark"] .csv-batch-pill.is-saved {
+    color: #58d68d;
+}
+
+[data-theme="dark"] .csv-slicer-badge.is-pending {
+    color: #5dade2;
+}
+
+[data-theme="dark"] .csv-slicer-badge.is-warning,
+[data-theme="dark"] .csv-missing-title {
+    color: #f5b041;
+}
+
+[data-theme="dark"] .csv-missing-banner {
+    background: rgba(243, 156, 18, 0.1);
+    border-color: rgba(243, 156, 18, 0.35);
+}
+
+[data-theme="dark"] .csv-missing-chip {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(243, 156, 18, 0.3);
+    color: var(--text-main);
+}
+
+[data-theme="dark"] .csv-batch-pill.is-active {
+    color: #111;
+}
+
+[data-theme="dark"] .csv-batch-pill.is-active .csv-pill-num {
+    color: #222;
+}
+
+[data-theme="dark"] .csv-batch-pill.is-saved.is-active {
+    color: #fff;
+}
+
 @media (max-width: 1024px) {
     body { display: block; }
     .mobile-header { width: 100%; }
@@ -3132,4 +3430,7 @@ html, body {
     .auth-panel { width: 100%; box-sizing: border-box; padding: 1.25rem; }
     input, select, textarea { font-size: 16px; }
     button, .nav-item { touch-action: manipulation; }
+    .csv-batch-slicer { position: static; padding: 0.75rem; }
+    .csv-slicer-controls { width: 100%; }
+    .csv-slicer-btn { flex: 1 1 auto; justify-content: center; min-height: 38px; }
 }

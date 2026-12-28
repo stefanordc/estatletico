@@ -94,10 +94,13 @@ const normalizeHeaderName = (header) => normalizeImportText(header);
 const HEADER_ALIASES = {
     data: 'data',
     campeonato: 'campeonato',
+    rodada: 'rodada',
     adversario: 'adversario',
     mando: 'mando',
     mandante: 'mandante',
+    'gols mandante': 'golsMandante',
     'gols do mandante': 'golsMandante',
+    'gols visitante': 'golsVisitante',
     'gols do visitante': 'golsVisitante',
     visitante: 'visitante',
     estadio: 'estadio',
@@ -108,7 +111,15 @@ const HEADER_ALIASES = {
     funcao: 'funcao',
     titular: 'titular',
     gols: 'gols',
-    'tecnico adversario': 'tecnicoAdversario'
+    'tecnico atletico': 'tecnicoAtletico',
+    'tecnico do atletico': 'tecnicoAtletico',
+    'tecnico adversario': 'tecnicoAdversario',
+    'tecnico do adversario': 'tecnicoAdversario'
+};
+
+const isNotIdentifiedValue = (value) => {
+    const norm = normalizeImportText(value);
+    return norm === 'nao identificado' || norm === 'nao identificada' || norm === 'n/i' || norm === 'ni';
 };
 
 const parseBrazilianDateToIso = (value) => {
@@ -247,15 +258,260 @@ const expandPlayerSubstitutionChain = (rawName, { titular = null, gols = 0, func
     return chain;
 };
 
-const parseGameCsv = (text) => {
+const extractWideLineupColumns = (headerCells) => {
+    const titulares = new Map();
+    const reservas = new Map();
+
+    const ensureSlot = (map, slot) => {
+        if (!map.has(slot)) map.set(slot, { slot, name: undefined, saiu: undefined, substituto: undefined });
+        return map.get(slot);
+    };
+
+    headerCells.forEach((header, index) => {
+        let match = header.match(/^titular\s+(\d+)$/);
+        if (match) { ensureSlot(titulares, Number(match[1])).name = index; return; }
+        match = header.match(/^titular\s+(\d+)\s+saiu$/);
+        if (match) { ensureSlot(titulares, Number(match[1])).saiu = index; return; }
+        match = header.match(/^titular\s+(\d+)\s+substituto$/);
+        if (match) { ensureSlot(titulares, Number(match[1])).substituto = index; return; }
+
+        match = header.match(/^reserva\s+(\d+)$/);
+        if (match) { ensureSlot(reservas, Number(match[1])).name = index; return; }
+        match = header.match(/^reserva\s+(\d+)\s+saiu$/);
+        if (match) { ensureSlot(reservas, Number(match[1])).saiu = index; return; }
+        match = header.match(/^reserva\s+(\d+)\s+substituto$/);
+        if (match) { ensureSlot(reservas, Number(match[1])).substituto = index; }
+    });
+
+    const sortSlots = (map) => [...map.values()].sort((a, b) => a.slot - b.slot);
+    return {
+        titulares: sortSlots(titulares),
+        reservas: sortSlots(reservas)
+    };
+};
+
+const buildWideLineupPlayers = (titulares, reservas, lineNumber) => {
+    const players = [];
+    const warnings = [];
+    const reserveItems = (reservas || [])
+        .filter(item => String(item?.name || '').trim() !== '')
+        .map(item => ({
+            ...item,
+            name: String(item.name).trim(),
+            norm: normalizeImportText(item.name),
+            saiu: Boolean(item.saiu),
+            substituto: String(item.substituto || '').trim(),
+            used: false
+        }));
+
+    const findUnusedReserve = (rawName) => {
+        const target = normalizeImportText(rawName);
+        if (!target) return null;
+        return reserveItems.find(item => !item.used && item.norm === target) || null;
+    };
+
+    (titulares || []).forEach(slotItem => {
+        const name = String(slotItem?.name || '').trim();
+        if (!name) return;
+
+        const titularEntry = {
+            jogador: name,
+            funcao: 'Jogador',
+            titular: true,
+            gols: 0,
+            substituido: Boolean(slotItem.saiu),
+            lineNumber,
+            fromChain: false
+        };
+        players.push(titularEntry);
+
+        let current = {
+            name,
+            saiu: Boolean(slotItem.saiu),
+            substituto: String(slotItem.substituto || '').trim()
+        };
+        const visited = new Set([normalizeImportText(name)]);
+
+        while (current.saiu && current.substituto) {
+            const subNorm = normalizeImportText(current.substituto);
+            if (!subNorm || visited.has(subNorm)) break;
+            visited.add(subNorm);
+
+            const reserve = findUnusedReserve(current.substituto);
+            if (reserve) {
+                reserve.used = true;
+                players.push({
+                    jogador: reserve.name,
+                    funcao: 'Jogador',
+                    titular: false,
+                    gols: 0,
+                    substituido: reserve.saiu,
+                    lineNumber,
+                    fromChain: true
+                });
+                current = reserve;
+                continue;
+            }
+
+            if (reserveItems.length === 0) {
+                players.push({
+                    jogador: current.substituto,
+                    funcao: 'Jogador',
+                    titular: false,
+                    gols: 0,
+                    substituido: false,
+                    lineNumber,
+                    fromChain: true
+                });
+            } else {
+                warnings.push({
+                    campo: 'Substituição',
+                    valor: `${current.name} -> ${current.substituto} (não localizado nas colunas de reservas)`
+                });
+            }
+            break;
+        }
+    });
+
+    reserveItems.forEach(reserve => {
+        if (reserve.used) return;
+        players.push({
+            jogador: reserve.name,
+            funcao: 'Jogador',
+            titular: false,
+            gols: 0,
+            substituido: reserve.saiu,
+            lineNumber,
+            fromChain: false
+        });
+    });
+
+    return { players, warnings };
+};
+
+const parseWideGamesCsv = (lines, headerCells, columnIndex, delimiter) => {
+    const lineupColumns = extractWideLineupColumns(headerCells);
+    const hasAdversarioFormat = columnIndex.adversario !== undefined;
+    const hasTeams = columnIndex.mandante !== undefined && columnIndex.visitante !== undefined;
+    const missing = [];
+    if (columnIndex.data === undefined) missing.push('Data');
+    if (!hasTeams && !hasAdversarioFormat) missing.push('Mandante/Visitante');
+    if (lineupColumns.titulares.length === 0) missing.push('Titular 1');
+
+    if (missing.length) {
+        return {
+            ok: false,
+            error: `Cabeçalho incompleto. Colunas obrigatórias ausentes: ${missing.join(', ')}.`,
+            format: 'wide',
+            games: [],
+            delimiter
+        };
+    }
+
+    const games = [];
+    for (let i = 1; i < lines.length; i++) {
+        const cells = splitCsvLine(lines[i], delimiter);
+        const get = (key) => {
+            const idx = columnIndex[key];
+            return idx === undefined ? '' : (cells[idx] ?? '');
+        };
+        const getIdx = (idx) => (idx === undefined ? '' : (cells[idx] ?? ''));
+
+        const dataRaw = get('data');
+        const mandanteRaw = get('mandante');
+        const visitanteRaw = get('visitante');
+        const adversarioRaw = get('adversario');
+        if (!dataRaw && !mandanteRaw && !visitanteRaw && !adversarioRaw) continue;
+
+        const dataIso = parseBrazilianDateToIso(dataRaw);
+        const arbitroRaw = get('arbitro');
+        const publicoRaw = get('publico');
+        const tecnicoAtleticoRaw = get('tecnicoAtletico');
+        const tecnicoAdversarioRaw = get('tecnicoAdversario');
+
+        const titulares = lineupColumns.titulares.map(col => ({
+            slot: col.slot,
+            name: getIdx(col.name),
+            saiu: parseTitularCell(getIdx(col.saiu)) === true,
+            substituto: getIdx(col.substituto)
+        }));
+        const reservas = lineupColumns.reservas.map(col => ({
+            slot: col.slot,
+            name: getIdx(col.name),
+            saiu: parseTitularCell(getIdx(col.saiu)) === true,
+            substituto: getIdx(col.substituto)
+        }));
+
+        const { players, warnings } = buildWideLineupPlayers(titulares, reservas, i + 1);
+        const coaches = [];
+        if (tecnicoAtleticoRaw || tecnicoAdversarioRaw) {
+            coaches.push({
+                tecnicoAtletico: String(tecnicoAtleticoRaw || '').trim(),
+                tecnicoAdversario: String(tecnicoAdversarioRaw || '').trim(),
+                lineNumber: i + 1
+            });
+        }
+
+        const match = {
+            data: dataRaw,
+            dataIso,
+            temporada: seasonFromIsoDate(dataIso),
+            rodada: get('rodada'),
+            campeonato: get('campeonato'),
+            adversario: adversarioRaw,
+            mando: get('mando'),
+            mandoResolved: parseMandoCell(get('mando')),
+            mandante: mandanteRaw,
+            golsMandante: parseIntegerCell(get('golsMandante')) ?? 0,
+            golsVisitante: parseIntegerCell(get('golsVisitante')) ?? 0,
+            visitante: visitanteRaw,
+            estadio: get('estadio'),
+            publico: isNotIdentifiedValue(publicoRaw) ? null : parseIntegerCell(publicoRaw),
+            publicoNaoIdentificado: isNotIdentifiedValue(publicoRaw),
+            renda: parseRendaCell(get('renda')),
+            arbitro: arbitroRaw,
+            arbitroNaoIdentificado: isNotIdentifiedValue(arbitroRaw),
+            tecnicoAtletico: tecnicoAtleticoRaw,
+            tecnicoAdversario: tecnicoAdversarioRaw,
+            format: hasTeams ? 'wide' : 'adversario',
+            hasExplicitSubstitutions: true
+        };
+
+        games.push({
+            ok: true,
+            error: null,
+            rows: [],
+            match,
+            players,
+            coaches,
+            warnings,
+            lineNumber: i + 1,
+            delimiter
+        });
+    }
+
+    if (games.length === 0) {
+        return {
+            ok: false,
+            error: 'Nenhum jogo válido foi encontrado nas linhas do CSV.',
+            format: 'wide',
+            games: [],
+            delimiter
+        };
+    }
+
+    return { ok: true, error: null, format: 'wide', games, delimiter };
+};
+
+const parseGamesCsv = (text) => {
     const source = String(text || '').replace(/^\uFEFF/, '').trim();
     if (!source) {
-        return { ok: false, error: 'Cole o CSV do jogo antes de continuar.', rows: [], match: null, players: [], coaches: [] };
+        return { ok: false, error: 'Cole o CSV do(s) jogo(s) antes de continuar.', format: null, games: [] };
     }
 
     const lines = source.split(/\r?\n/).map(line => line.trimEnd()).filter(line => line.trim() !== '');
     if (lines.length < 2) {
-        return { ok: false, error: 'O CSV precisa ter o cabeçalho e pelo menos uma linha de dados.', rows: [], match: null, players: [], coaches: [] };
+        return { ok: false, error: 'O CSV precisa ter o cabeçalho e pelo menos uma linha de dados.', format: null, games: [] };
     }
 
     const delimiter = detectDelimiter(lines[0]);
@@ -266,6 +522,25 @@ const parseGameCsv = (text) => {
         if (key && columnIndex[key] === undefined) columnIndex[key] = index;
     });
 
+    const isWideFormat = headerCells.some(header => /^titular\s+\d+$/.test(header));
+    if (isWideFormat) {
+        return parseWideGamesCsv(lines, headerCells, columnIndex, delimiter);
+    }
+
+    const single = parseSingleRowPerPlayerCsv(lines, columnIndex, delimiter);
+    if (!single.ok) {
+        return { ok: false, error: single.error, format: null, games: [] };
+    }
+    return {
+        ok: true,
+        error: null,
+        format: single.match?.format || 'legacy',
+        games: [single],
+        delimiter
+    };
+};
+
+const parseSingleRowPerPlayerCsv = (lines, columnIndex, delimiter) => {
     const hasAdversarioFormat = columnIndex.adversario !== undefined;
     const hasLegacyTeams = columnIndex.mandante !== undefined && columnIndex.visitante !== undefined;
     const required = ['data', 'jogador', 'funcao'];
@@ -294,6 +569,7 @@ const parseGameCsv = (text) => {
         rows.push({
             data: get('data'),
             campeonato: get('campeonato'),
+            rodada: get('rodada'),
             adversario: get('adversario'),
             mando: get('mando'),
             mandante: get('mandante'),
@@ -314,10 +590,12 @@ const parseGameCsv = (text) => {
     }
 
     const first = rows[0];
+    const dataIso = parseBrazilianDateToIso(first.data);
     const match = {
         data: first.data,
-        dataIso: parseBrazilianDateToIso(first.data),
-        temporada: seasonFromIsoDate(parseBrazilianDateToIso(first.data)),
+        dataIso,
+        temporada: seasonFromIsoDate(dataIso),
+        rodada: first.rodada,
         campeonato: first.campeonato,
         adversario: first.adversario,
         mando: first.mando,
@@ -327,11 +605,14 @@ const parseGameCsv = (text) => {
         golsVisitante: parseIntegerCell(first.golsVisitante) ?? 0,
         visitante: first.visitante,
         estadio: first.estadio,
-        publico: parseIntegerCell(first.publico),
+        publico: isNotIdentifiedValue(first.publico) ? null : parseIntegerCell(first.publico),
+        publicoNaoIdentificado: isNotIdentifiedValue(first.publico),
         renda: parseRendaCell(first.renda),
         arbitro: first.arbitro,
+        arbitroNaoIdentificado: isNotIdentifiedValue(first.arbitro),
         tecnicoAdversario: first.tecnicoAdversario,
-        format: hasAdversarioFormat ? 'adversario' : 'legacy'
+        format: hasAdversarioFormat ? 'adversario' : 'legacy',
+        hasExplicitSubstitutions: false
     };
 
     const players = [];
@@ -356,7 +637,22 @@ const parseGameCsv = (text) => {
         players.push(...expanded);
     });
 
-    return { ok: true, error: null, rows, match, players, coaches, delimiter };
+    return { ok: true, error: null, rows, match, players, coaches, warnings: [], delimiter };
+};
+
+const parseGameCsv = (text) => {
+    const batch = parseGamesCsv(text);
+    if (!batch.ok || !batch.games.length) {
+        return {
+            ok: false,
+            error: batch.error || 'Cole o CSV do jogo antes de continuar.',
+            rows: [],
+            match: null,
+            players: [],
+            coaches: []
+        };
+    }
+    return batch.games[0];
 };
 
 const findUniqueByNormalizedName = (list, field, rawName, { clubStyle = false } = {}) => {
@@ -537,14 +833,24 @@ const resolveGameCsvAgainstCatalogs = (parsed, catalogs = {}) => {
         resolved.match.mandanteFromStadium = false;
     }
 
-    tryFill('Árbitro', parsed.match.arbitro, (value) => {
-        const referee = findUniqueByNormalizedName(catalogs.arbitros, 'nome', value);
-        if (!referee) return null;
-        resolved.match.arbitroResolved = referee.nome;
-        resolved.match.arbitroId = referee.id;
-        resolved.match.arbitroFederacao = referee.federacao || '';
-        return referee.nome;
-    });
+    if (parsed.match.arbitroNaoIdentificado || isNotIdentifiedValue(parsed.match.arbitro)) {
+        resolved.match.arbitroNaoIdentificado = true;
+        resolved.filled['Árbitro'] = 'Não identificado';
+    } else {
+        tryFill('Árbitro', parsed.match.arbitro, (value) => {
+            const referee = findUniqueByNormalizedName(catalogs.arbitros, 'nome', value);
+            if (!referee) return null;
+            resolved.match.arbitroResolved = referee.nome;
+            resolved.match.arbitroId = referee.id;
+            resolved.match.arbitroFederacao = referee.federacao || '';
+            return referee.nome;
+        });
+    }
+
+    if (parsed.match.publicoNaoIdentificado) {
+        resolved.match.publicoNaoIdentificado = true;
+        resolved.filled['Público'] = 'Não identificado';
+    }
 
     const coachRow = parsed.coaches[0] || null;
     const tecnicoAdvRaw = coachRow?.tecnicoAdversario || parsed.match.tecnicoAdversario;
@@ -555,7 +861,7 @@ const resolveGameCsvAgainstCatalogs = (parsed, catalogs = {}) => {
         return name;
     });
 
-    const tecnicoAtleRaw = coachRow?.tecnicoAtletico || '';
+    const tecnicoAtleRaw = coachRow?.tecnicoAtletico || parsed.match.tecnicoAtletico || '';
     if (tecnicoAtleRaw) {
         tryFill('Técnico do Atlético', tecnicoAtleRaw, (value) => {
             const byGames = findRegisteredCoachName(catalogs.tecnicosAtletico, value);
@@ -563,16 +869,32 @@ const resolveGameCsvAgainstCatalogs = (parsed, catalogs = {}) => {
                 resolved.tecnicoAtletico = byGames;
                 return byGames;
             }
-            const byRoster = (catalogs.jogadores || []).filter(p =>
-                p.posicao === 'Técnico' && normalizeImportText(p.nome_guerra) === normalizeImportText(value)
+            const target = normalizeImportText(value);
+            const seasonStr = String(parsed.match.temporada || '').trim();
+            const coachesInRoster = (catalogs.jogadores || []).filter(p =>
+                p.posicao === 'Técnico' && normalizeImportText(p.nome_guerra) === target
             );
-            if (byRoster.length === 1) {
-                resolved.tecnicoAtletico = byRoster[0].nome_guerra;
-                return byRoster[0].nome_guerra;
+            const sameSeason = seasonStr
+                ? coachesInRoster.filter(p => String(p.temporada || '').trim() === seasonStr)
+                : [];
+            if (sameSeason.length === 1) {
+                resolved.tecnicoAtletico = sameSeason[0].nome_guerra;
+                return sameSeason[0].nome_guerra;
+            }
+            const uniqueNames = [...new Set(coachesInRoster.map(p => p.nome_guerra).filter(Boolean))];
+            if (uniqueNames.length === 1) {
+                resolved.tecnicoAtletico = uniqueNames[0];
+                return uniqueNames[0];
             }
             return null;
         });
     }
+
+    (parsed.warnings || []).forEach(warning => {
+        if (warning?.campo && warning?.valor) {
+            missing.push({ campo: warning.campo, valor: warning.valor });
+        }
+    });
 
     parsed.players.forEach(playerRow => {
         const player = findUniquePlayerForSeason(
@@ -615,6 +937,9 @@ if (typeof module !== 'undefined') {
         MATCH_UNIQUE_FIELDS,
         normalizeImportText,
         parseGameCsv,
+        parseGamesCsv,
+        buildWideLineupPlayers,
+        isNotIdentifiedValue,
         parseBrazilianDateToIso,
         seasonFromIsoDate,
         expandPlayerSubstitutionChain,

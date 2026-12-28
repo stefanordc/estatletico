@@ -84,6 +84,7 @@ const state = {
     // Após importar CSV com Casa/Fora (via Mando), o change do estádio
     // não pode sobrescrever os times pelo mandante cadastrado no estádio.
     csvImportTeamsLocked: false,
+    csvImportBatch: null,
     currentPage: 1,
     rowsPerPage: 50,
     sortConfig: { column: null, direction: 'asc', tableId: null },
@@ -3682,6 +3683,244 @@ const applyCsvTeamsToForm = (match) => {
     }
 };
 
+const buildGameCsvCatalogs = () => ({
+    adversarios: state.adversarios,
+    competicoes: state.competicoes,
+    estadios: state.estadios,
+    arbitros: state.arbitros,
+    jogadores: state.jogadores,
+    tecnicosAdversarios: state.jogos.map(j => j.tecnicoAdv).filter(Boolean),
+    tecnicosAtletico: state.jogos.map(j => j.tecnicoGalo).filter(Boolean)
+});
+
+const formatBatchGameShortLabel = (parsedGame) => {
+    const match = parsedGame?.match || {};
+    const dateParts = String(match.data || '').split('/');
+    const shortDate = dateParts.length >= 2 ? `${dateParts[0]}/${dateParts[1]}` : (match.data || match.dataIso || 'Sem data');
+    const home = match.mandante || (match.mandoResolved === 'casa' ? 'Atlético' : match.adversario || '?');
+    const away = match.visitante || (match.mandoResolved === 'fora' ? 'Atlético' : match.adversario || '?');
+    const score = `${match.golsMandante ?? 0}x${match.golsVisitante ?? 0}`;
+    return `${shortDate} • ${home} ${score} ${away}`;
+};
+
+const formatBatchGameFullLabel = (parsedGame) => {
+    const match = parsedGame?.match || {};
+    const home = match.mandante || (match.mandoResolved === 'casa' ? 'Atlético' : match.adversario || '?');
+    const away = match.visitante || (match.mandoResolved === 'fora' ? 'Atlético' : match.adversario || '?');
+    const parts = [
+        match.data || match.dataIso || 'Sem data',
+        match.campeonato || null,
+        `${home} ${match.golsMandante ?? 0} x ${match.golsVisitante ?? 0} ${away}`,
+        match.estadio || null
+    ].filter(Boolean);
+    return parts.join(' • ');
+};
+
+const getCsvBatchStats = (batch) => {
+    const items = batch?.items || [];
+    const total = items.length;
+    const saved = items.filter(item => item.status === 'saved').length;
+    const skipped = items.filter(item => item.status === 'skipped').length;
+    const pending = items.filter(item => item.status === 'pending').length;
+    const percent = total > 0 ? Math.round((saved / total) * 100) : 0;
+    return { total, saved, skipped, pending, percent };
+};
+
+const findNextPendingBatchIndex = (batch, fromIndex = -1) => {
+    const items = batch?.items || [];
+    if (!items.length) return -1;
+    for (let i = fromIndex + 1; i < items.length; i++) {
+        if (items[i].status === 'pending') return i;
+    }
+    for (let i = 0; i < Math.min(fromIndex, items.length); i++) {
+        if (items[i].status === 'pending') return i;
+    }
+    return -1;
+};
+
+const findBatchGameExistingDate = (parsedGame, savedGameId = null) => {
+    const dataIso = parsedGame?.match?.dataIso;
+    if (!dataIso) return false;
+    return (state.jogos || []).some(j =>
+        j.data === dataIso && (savedGameId == null || String(j.id) !== String(savedGameId))
+    );
+};
+
+const renderCsvMissingBanner = (missing) => {
+    const banner = document.getElementById('csv-missing-banner');
+    if (!banner) return;
+    if (!missing?.length) {
+        banner.classList.add('hidden');
+        banner.innerHTML = '';
+        return;
+    }
+
+    const itemsHtml = missing.map(item =>
+        `<span class="csv-missing-chip"><strong>${escapeCadastroOption(item.campo)}:</strong> ${escapeCadastroOption(item.valor)}</span>`
+    ).join('');
+    const revalidateBtn = state.csvImportBatch
+        ? '<button type="button" class="btn-secondary csv-missing-revalidate" id="btn-csv-revalidate"><i class="fas fa-sync-alt"></i> Revalidar</button>'
+        : '';
+
+    banner.innerHTML = `
+        <div class="csv-missing-header">
+            <div class="csv-missing-title">
+                <i class="fas fa-exclamation-triangle"></i>
+                <span>Dados do CSV não encontrados no cadastro (${missing.length}) — não foram forçados, preencha manualmente:</span>
+            </div>
+            <div class="csv-missing-actions">
+                ${revalidateBtn}
+                <button type="button" class="csv-missing-close" id="btn-csv-missing-close" aria-label="Ocultar aviso">&times;</button>
+            </div>
+        </div>
+        <div class="csv-missing-chips">${itemsHtml}</div>
+    `;
+    banner.classList.remove('hidden');
+
+    document.getElementById('btn-csv-missing-close')?.addEventListener('click', () => {
+        banner.classList.add('hidden');
+    });
+    document.getElementById('btn-csv-revalidate')?.addEventListener('click', () => {
+        if (!state.csvImportBatch) return;
+        loadBatchGameAtIndex(state.csvImportBatch.currentIndex);
+    });
+};
+
+const renderCsvBatchSlicer = () => {
+    const slicer = document.getElementById('csv-batch-slicer');
+    if (!slicer) return;
+
+    const batch = state.csvImportBatch;
+    if (!batch || !batch.items?.length || state.editingJogoId) {
+        slicer.classList.add('hidden');
+        slicer.innerHTML = '';
+        return;
+    }
+
+    const stats = getCsvBatchStats(batch);
+    const currentItem = batch.items[batch.currentIndex] || batch.items[0];
+    const hasExistingDate = currentItem && currentItem.status !== 'saved'
+        && findBatchGameExistingDate(currentItem.parsed, currentItem.savedGameId);
+
+    const pillsHtml = batch.items.map((item, idx) => {
+        const classes = ['csv-batch-pill'];
+        if (idx === batch.currentIndex) classes.push('is-active');
+        if (item.status === 'saved') classes.push('is-saved');
+        else if (item.status === 'skipped') classes.push('is-skipped');
+        else if (findBatchGameExistingDate(item.parsed, item.savedGameId)) classes.push('has-existing');
+
+        const statusIcon = item.status === 'saved'
+            ? '<i class="fas fa-check"></i>'
+            : item.status === 'skipped'
+                ? '<i class="fas fa-forward"></i>'
+                : `<span class="csv-pill-num">#${idx + 1}</span>`;
+        const shortLabel = escapeCadastroOption(formatBatchGameShortLabel(item.parsed));
+        const fullTitle = escapeCadastroOption(formatBatchGameFullLabel(item.parsed));
+
+        return `<button type="button" class="${classes.join(' ')}" data-batch-index="${idx}" title="${fullTitle}">${statusIcon}<span>${shortLabel}</span></button>`;
+    }).join('');
+
+    const statusBadge = currentItem?.status === 'saved'
+        ? '<span class="csv-slicer-badge is-saved">Inserido neste lote</span>'
+        : hasExistingDate
+            ? '<span class="csv-slicer-badge is-warning"><i class="fas fa-calendar-check"></i> Já existe jogo nesta data</span>'
+            : '';
+
+    slicer.innerHTML = `
+        <div class="csv-slicer-top">
+            <div class="csv-slicer-meta">
+                <div class="csv-slicer-heading">
+                    <span class="csv-slicer-title"><i class="fas fa-layer-group"></i> Lote CSV: Jogo ${batch.currentIndex + 1} de ${stats.total}</span>
+                    <span class="csv-slicer-badge is-saved"><i class="fas fa-check-circle"></i> ${stats.saved} inserido(s)</span>
+                    <span class="csv-slicer-badge is-pending">${stats.pending} restante(s)</span>
+                    ${stats.skipped ? `<span class="csv-slicer-badge is-skipped">${stats.skipped} pulado(s)</span>` : ''}
+                    <span class="csv-slicer-percent">${stats.percent}%</span>
+                </div>
+                <div class="csv-slicer-current">
+                    <span>${escapeCadastroOption(formatBatchGameFullLabel(currentItem.parsed))}</span>
+                    ${statusBadge}
+                </div>
+            </div>
+            <div class="csv-slicer-controls">
+                <button type="button" class="btn-secondary csv-slicer-btn" id="btn-batch-prev" ${batch.currentIndex <= 0 ? 'disabled' : ''} title="Jogo anterior"><i class="fas fa-chevron-left"></i> Anterior</button>
+                <button type="button" class="btn-secondary csv-slicer-btn" id="btn-batch-skip" title="Pular este jogo e ir para o próximo pendente"><i class="fas fa-forward"></i> Pular</button>
+                <button type="button" class="btn-secondary csv-slicer-btn" id="btn-batch-next" ${batch.currentIndex >= stats.total - 1 ? 'disabled' : ''} title="Próximo jogo">Próximo <i class="fas fa-chevron-right"></i></button>
+                <button type="button" class="btn-secondary csv-slicer-btn csv-slicer-close" id="btn-batch-close" title="Encerrar lote"><i class="fas fa-times"></i> Encerrar</button>
+            </div>
+        </div>
+        <div class="csv-batch-progress-track" role="progressbar" aria-label="Progresso de jogos inseridos" aria-valuenow="${stats.saved}" aria-valuemin="0" aria-valuemax="${stats.total}">
+            <div class="csv-batch-progress-fill" style="width:${stats.percent}%;"></div>
+        </div>
+        <div class="csv-batch-pills" id="csv-batch-pills">${pillsHtml}</div>
+    `;
+    slicer.classList.remove('hidden');
+
+    document.getElementById('btn-batch-prev')?.addEventListener('click', () => {
+        if (batch.currentIndex > 0) loadBatchGameAtIndex(batch.currentIndex - 1);
+    });
+    document.getElementById('btn-batch-next')?.addEventListener('click', () => {
+        if (batch.currentIndex < batch.items.length - 1) loadBatchGameAtIndex(batch.currentIndex + 1);
+    });
+    document.getElementById('btn-batch-skip')?.addEventListener('click', () => {
+        const item = batch.items[batch.currentIndex];
+        if (item && item.status === 'pending') item.status = 'skipped';
+        const nextIdx = findNextPendingBatchIndex(batch, batch.currentIndex);
+        if (nextIdx !== -1) {
+            loadBatchGameAtIndex(nextIdx);
+        } else if (batch.currentIndex < batch.items.length - 1) {
+            loadBatchGameAtIndex(batch.currentIndex + 1);
+        } else {
+            renderCsvBatchSlicer();
+            showToast('Não há mais jogos pendentes neste lote.', 'info');
+        }
+    });
+    document.getElementById('btn-batch-close')?.addEventListener('click', () => {
+        const pendingCount = getCsvBatchStats(batch).pending;
+        if (pendingCount > 0 && !confirm(`Ainda há ${pendingCount} jogo(s) pendente(s) no lote. Deseja encerrar o lote?`)) {
+            return;
+        }
+        state.csvImportBatch = null;
+        renderCsvBatchSlicer();
+        renderCsvMissingBanner([]);
+        showToast('Lote CSV encerrado.', 'info');
+    });
+
+    slicer.querySelectorAll('.csv-batch-pill').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const idx = Number.parseInt(btn.dataset.batchIndex, 10);
+            if (!Number.isNaN(idx)) loadBatchGameAtIndex(idx);
+        });
+    });
+
+    const activePill = slicer.querySelector('.csv-batch-pill.is-active');
+    activePill?.scrollIntoView?.({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+};
+
+const loadBatchGameAtIndex = (index, { targetBlock = 1 } = {}) => {
+    const batch = state.csvImportBatch;
+    if (!batch || !batch.items?.[index]) return;
+    batch.currentIndex = index;
+
+    renderNovoJogoPage(null, { preserveBatch: true });
+
+    const textarea = document.getElementById('game-csv-paste');
+    if (textarea && batch.rawText) textarea.value = batch.rawText;
+
+    const item = batch.items[index];
+    const resolved = resolveGameCsvAgainstCatalogs(item.parsed, buildGameCsvCatalogs());
+    applyResolvedGameCsvToForm(resolved);
+    renderCsvBatchSlicer();
+    renderCsvMissingBanner(resolved.missing);
+
+    const status = document.getElementById('game-csv-status');
+    if (status) {
+        status.textContent = `Lote CSV: jogo ${index + 1} de ${batch.items.length} carregado (${resolved.players.length} jogador(es) reconhecido(s)`
+            + (resolved.missing.length ? `, ${resolved.missing.length} dado(s) sem cadastro` : '')
+            + ').';
+    }
+    nextBlock(targetBlock);
+};
+
 const applyResolvedGameCsvToForm = (resolved) => {
     const match = resolved.match || {};
     state.csvImportTeamsLocked = Boolean(match.mandanteResolved || match.visitanteResolved);
@@ -3697,8 +3936,19 @@ const applyResolvedGameCsvToForm = (resolved) => {
         document.getElementById('game-data').dispatchEvent(new Event('change', { bubbles: true }));
     }
 
-    if (match.campeonatoResolved) {
-        document.getElementById('game-campeonato').value = match.campeonatoResolved;
+    const rodadaInp = document.querySelector('#multi-step-form input[name="rodada"]');
+    if (rodadaInp && match.rodada) {
+        rodadaInp.value = match.rodada;
+    }
+
+    const campInp = document.getElementById('game-campeonato');
+    if (campInp) {
+        if (match.campeonatoResolved) {
+            campInp.value = match.campeonatoResolved;
+        } else if (String(match.campeonato || '').trim()) {
+            // Não mantém campeonato fixado do jogo anterior quando o CSV trouxe outro não cadastrado.
+            campInp.value = '';
+        }
     }
 
     // Preenche o estádio sem disparar change. Casa/Fora vêm do Mando/CSV e
@@ -3722,9 +3972,14 @@ const applyResolvedGameCsvToForm = (resolved) => {
     document.getElementById('game-gols-fora').value = match.golsVisitante ?? 0;
     document.getElementById('game-gols-casa').dispatchEvent(new Event('input', { bubbles: true }));
 
-    if (match.arbitroResolved) {
-        const arb = document.getElementById('game-arbitro');
-        const arbNi = document.getElementById('game-arb-ni');
+    const arb = document.getElementById('game-arbitro');
+    const arbNi = document.getElementById('game-arb-ni');
+    if (match.arbitroNaoIdentificado) {
+        if (arbNi) {
+            arbNi.checked = true;
+            arbNi.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    } else if (match.arbitroResolved) {
         if (arbNi) {
             arbNi.checked = false;
             arb.disabled = false;
@@ -3738,11 +3993,24 @@ const applyResolvedGameCsvToForm = (resolved) => {
         updateRefereeInfo();
     }
 
-    setFormattedPublicoInput(match.publico);
+    if (match.publicoNaoIdentificado) {
+        const pubNi = document.getElementById('game-pub-ni');
+        if (pubNi) {
+            pubNi.checked = true;
+            pubNi.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    } else {
+        setFormattedPublicoInput(match.publico);
+    }
     setFormattedRendaInput(match.renda);
 
-    if (resolved.tecnicoAtletico) {
-        document.getElementById('game-tecnico-galo').value = resolved.tecnicoAtletico;
+    const tecGaloInp = document.getElementById('game-tecnico-galo');
+    if (tecGaloInp) {
+        if (resolved.tecnicoAtletico) {
+            tecGaloInp.value = resolved.tecnicoAtletico;
+        } else if (String(match.tecnicoAtletico || '').trim()) {
+            tecGaloInp.value = '';
+        }
     }
     if (resolved.tecnicoAdversario) {
         document.getElementById('game-tecnico-adv').value = resolved.tecnicoAdversario;
@@ -3774,7 +4042,9 @@ const applyResolvedGameCsvToForm = (resolved) => {
             if (titular) titular.checked = false;
         }
     }
-    syncLineupSubstitutionsFromEntries();
+    if (!match.hasExplicitSubstitutions) {
+        syncLineupSubstitutionsFromEntries();
+    }
     syncFirstLineupGoalsConceded();
 
     // Garante Casa/Fora do Mando após foto/listeners do estádio.
@@ -3782,43 +4052,62 @@ const applyResolvedGameCsvToForm = (resolved) => {
 };
 
 const applyGameCsvImportAndAdvance = () => {
-    if (typeof parseGameCsv !== 'function' || typeof resolveGameCsvAgainstCatalogs !== 'function') {
+    const parserFn = typeof parseGamesCsv === 'function' ? parseGamesCsv : null;
+    if ((!parserFn && typeof parseGameCsv !== 'function') || typeof resolveGameCsvAgainstCatalogs !== 'function') {
         showToast('Módulo de importação CSV não carregado.', 'error');
         return;
     }
 
     const textarea = document.getElementById('game-csv-paste');
     const status = document.getElementById('game-csv-status');
-    const parsed = parseGameCsv(textarea?.value || '');
-    if (!parsed.ok) {
-        if (status) status.textContent = parsed.error;
-        showToast(parsed.error, 'error');
+    const rawText = textarea?.value || '';
+    const batchParsed = parserFn
+        ? parserFn(rawText)
+        : (() => {
+            const single = parseGameCsv(rawText);
+            return single.ok
+                ? { ok: true, format: single.match?.format || 'legacy', games: [single] }
+                : { ok: false, error: single.error, games: [] };
+        })();
+
+    if (!batchParsed.ok || !batchParsed.games?.length) {
+        if (status) status.textContent = batchParsed.error;
+        showToast(batchParsed.error, 'error');
         return;
     }
 
-    const catalogs = {
-        adversarios: state.adversarios,
-        competicoes: state.competicoes,
-        estadios: state.estadios,
-        arbitros: state.arbitros,
-        jogadores: state.jogadores,
-        tecnicosAdversarios: state.jogos.map(j => j.tecnicoAdv).filter(Boolean),
-        tecnicosAtletico: state.jogos.map(j => j.tecnicoGalo).filter(Boolean)
+    state.csvImportBatch = {
+        rawText,
+        format: batchParsed.format,
+        currentIndex: 0,
+        items: batchParsed.games.map((parsed, index) => ({
+            index,
+            parsed,
+            status: 'pending',
+            savedGameId: null
+        }))
     };
-    const resolved = resolveGameCsvAgainstCatalogs(parsed, catalogs);
-    applyResolvedGameCsvToForm(resolved);
 
+    const firstGame = state.csvImportBatch.items[0].parsed;
+    const resolved = resolveGameCsvAgainstCatalogs(firstGame, buildGameCsvCatalogs());
+    applyResolvedGameCsvToForm(resolved);
+    renderCsvBatchSlicer();
+    renderCsvMissingBanner(resolved.missing);
+
+    const totalGames = state.csvImportBatch.items.length;
     const foundPlayers = resolved.players.length;
     const skippedPlayers = resolved.skippedPlayers.length;
     if (status) {
-        status.textContent = `CSV processado: ${foundPlayers} jogador(es) reconhecido(s)`
+        status.textContent = (totalGames > 1 ? `Lote com ${totalGames} jogos carregado — Jogo 1: ` : 'CSV processado: ')
+            + `${foundPlayers} jogador(es) reconhecido(s)`
             + (skippedPlayers ? `, ${skippedPlayers} ignorado(s)` : '')
             + (resolved.missing.length ? `, ${resolved.missing.length} dado(s) sem cadastro` : '')
             + '.';
     }
 
-    showGameCsvMissingPopup(resolved.missing);
-    if (foundPlayers || Object.keys(resolved.filled).length) {
+    if (totalGames > 1) {
+        showToast(`Lote carregado com ${totalGames} jogos. Revisando jogo 1 de ${totalGames}.`, 'success');
+    } else if (foundPlayers || Object.keys(resolved.filled).length) {
         showToast('CSV aplicado. Revise os campos nas próximas telas.', 'success');
     } else {
         showToast('Nenhum dado do CSV foi reconhecido no cadastro. Preencha manualmente.', 'error');
@@ -3826,16 +4115,19 @@ const applyGameCsvImportAndAdvance = () => {
     nextBlock(1);
 };
 
-const renderNovoJogoPage = (jogoToEdit = null) => {
+const renderNovoJogoPage = (jogoToEdit = null, options = {}) => {
     if (!requireAdmin('Apenas o administrador pode cadastrar ou editar jogos.')) return;
 
     state.isFormActive = true; // Ativa trava de segurança
     state.editingJogoId = jogoToEdit ? jogoToEdit.id : null;
     state.csvImportTeamsLocked = false;
+    if (!options.preserveBatch || jogoToEdit) {
+        state.csvImportBatch = null;
+    }
     showSection('novo-jogo');
     novoJogoContainer.innerHTML = `
         <div class="p-4" style="background: white; border-radius: var(--border-radius); box-shadow: var(--shadow);">
-            <div class="block-header" style="background: none; color: var(--text-main); padding: 0 0 1rem 0; border-bottom: 2px solid #eee; margin-bottom: 2rem;">
+            <div class="block-header" style="background: none; color: var(--text-main); padding: 0 0 1rem 0; border-bottom: 2px solid #eee; margin-bottom: 1.5rem;">
                 <div style="display:flex; align-items:center; gap:1rem;">
                     <button class="btn-secondary" style="padding:0.4rem 1rem; font-size:0.8rem;" id="btn-back-form">
                         <i class="fas fa-arrow-left"></i> Voltar
@@ -3843,22 +4135,25 @@ const renderNovoJogoPage = (jogoToEdit = null) => {
                     <h2 style="margin:0;">${jogoToEdit ? 'Editar Jogo' : 'Novo Jogo'}</h2>
                 </div>
             </div>
+            ${jogoToEdit ? '' : '<div id="csv-batch-slicer" class="csv-batch-slicer hidden"></div><div id="csv-missing-banner" class="csv-missing-banner hidden"></div>'}
             <form id="multi-step-form">
                 ${jogoToEdit ? '' : `
                 <div class="form-block active" id="block-0">
                     <div class="stats-section">
-                        <div class="stats-section-title">Importar CSV do Jogo</div>
+                        <div class="stats-section-title">Importar CSV de Jogos</div>
                         <div class="p-4">
                             <p style="margin:0 0 1rem 0; color:#555; line-height:1.5;">
-                                Cole abaixo o CSV (ou a planilha copiada) com as colunas
-                                <strong>Data, Campeonato, Adversário, Mando, Gols do mandante, Gols do visitante, Estádio, Público, Renda, Árbitro, Jogador, Função, Titular, Gols, Técnico adversário</strong>.
-                                <strong>Mando</strong> = Casa ou Fora (posição do Atlético): define Casa/Fora no formulário.
-                                O formato antigo com Mandante/Visitante ainda é aceito.
-                                Só preenchemos o que já estiver cadastrado; o restante fica para você completar manualmente.
+                                Cole abaixo o CSV/TSV (ou planilha copiada) de <strong>um ou vários jogos</strong>:
+                                <br>
+                                • <strong>Lote (1 linha por jogo):</strong> Data, Campeonato, Estádio, Mandante, Visitante, Gols mandante, Gols visitante, Árbitro, Público, Técnico Atlético, Técnico adversário, Titular 1..11 (+ saiu / substituto), Reserva 1..11 (+ saiu / substituto).
+                                <br>
+                                • <strong>Jogo único (1 linha por jogador):</strong> Data, Campeonato, Adversário, Mando, Gols do mandante, Gols do visitante, Estádio, Público, Renda, Árbitro, Jogador, Função, Titular, Gols, Técnico adversário.
+                                <br>
+                                Só preenchemos o que já estiver cadastrado; itens não encontrados serão informados para você ajustar manualmente.
                             </p>
                             <div class="form-group">
-                                <label for="game-csv-paste">CSV do jogo</label>
-                                <textarea id="game-csv-paste" rows="14" placeholder="Cole aqui o CSV completo do jogo..." style="width:100%; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:0.85rem;"></textarea>
+                                <label for="game-csv-paste">CSV / Planilha dos jogos</label>
+                                <textarea id="game-csv-paste" rows="14" placeholder="Cole aqui o cabeçalho e as linhas de um ou vários jogos..." style="width:100%; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:0.85rem;"></textarea>
                             </div>
                             <p id="game-csv-status" style="margin:0.75rem 0 0 0; color:#666; font-size:0.9rem;"></p>
                         </div>
@@ -3991,8 +4286,26 @@ const renderNovoJogoPage = (jogoToEdit = null) => {
         saveNewJogo();
     });
 
-    document.getElementById('btn-skip-game-csv')?.addEventListener('click', () => nextBlock(1));
+    document.getElementById('btn-skip-game-csv')?.addEventListener('click', () => {
+        state.csvImportBatch = null;
+        renderCsvBatchSlicer();
+        renderCsvMissingBanner([]);
+        nextBlock(1);
+    });
     document.getElementById('btn-apply-game-csv')?.addEventListener('click', () => applyGameCsvImportAndAdvance());
+    document.getElementById('game-csv-paste')?.addEventListener('input', (e) => {
+        const status = document.getElementById('game-csv-status');
+        if (!status || typeof parseGamesCsv !== 'function') return;
+        const val = e.target.value;
+        if (!val.trim()) {
+            status.textContent = '';
+            return;
+        }
+        const preview = parseGamesCsv(val);
+        status.textContent = preview.ok
+            ? `${preview.games.length} jogo(s) detectado(s) no CSV. Clique em "Processar CSV e avançar".`
+            : preview.error;
+    });
 
     // Clubes, estádios e arbitragem usam busca normalizada: maiúsculas,
     // minúsculas e acentos não alteram os resultados.
@@ -4108,6 +4421,11 @@ const renderNovoJogoPage = (jogoToEdit = null) => {
         if (blockNum > firstBlock) {
             nextBlock(blockNum - 1);
         } else {
+            const pendingCount = state.csvImportBatch ? getCsvBatchStats(state.csvImportBatch).pending : 0;
+            if (pendingCount > 0 && !confirm(`Ainda há ${pendingCount} jogo(s) pendente(s) no lote CSV. Deseja sair mesmo assim?`)) {
+                return;
+            }
+            state.csvImportBatch = null;
             state.isFormActive = false; // Desativa trava ao cancelar/voltar
             showSection('jogos');
         }
@@ -4862,6 +5180,8 @@ const saveNewJogo = () => {
         // Atualiza a interface antes de esperar a resposta da rede. Em jogos com
         // escalações grandes o upload do JSON pode levar alguns segundos; o
         // usuário não deve permanecer preso na última etapa durante esse tempo.
+        const activeBatch = !state.editingJogoId ? state.csvImportBatch : null;
+        const activeBatchItem = activeBatch ? activeBatch.items[activeBatch.currentIndex] : null;
         const existingIndex = state.jogos.findIndex(j => String(j.id) === String(jogo.id));
         const previousJogo = existingIndex >= 0 ? state.jogos[existingIndex] : null;
         const actionLabel = existingIndex >= 0 ? 'Jogo atualizado' : 'Jogo cadastrado';
@@ -4871,13 +5191,31 @@ const saveNewJogo = () => {
             state.jogos.push(jogo);
         }
 
-        state.isFormActive = false;
-        showSection('jogos');
-        showToast(`${actionLabel}. Sincronizando com o banco...`, 'success');
+        if (activeBatch && activeBatchItem) {
+            activeBatchItem.status = 'saved';
+            activeBatchItem.savedGameId = jogo.id;
+            const stats = getCsvBatchStats(activeBatch);
+            const nextIndex = findNextPendingBatchIndex(activeBatch, activeBatch.currentIndex);
+            if (nextIndex !== -1) {
+                loadBatchGameAtIndex(nextIndex);
+                showToast(`Jogo salvo (${stats.saved}/${stats.total} inseridos). Próximo jogo carregado!`, 'success');
+            } else {
+                state.csvImportBatch = null;
+                state.isFormActive = false;
+                showSection('jogos');
+                showToast(`Lote concluído! ${stats.saved} de ${stats.total} jogo(s) cadastrado(s). Sincronizando...`, 'success');
+            }
+        } else {
+            state.isFormActive = false;
+            showSection('jogos');
+            showToast(`${actionLabel}. Sincronizando com o banco...`, 'success');
+        }
         
         try {
             await saveData('jogos', [jogoParaSalvar]);
-            showToast(`${actionLabel} e sincronizado com sucesso!`, 'success');
+            if (!activeBatch) {
+                showToast(`${actionLabel} e sincronizado com sucesso!`, 'success');
+            }
         } catch (error) {
             console.error('Erro detalhado ao salvar:', error);
             // A interface foi atualizada de forma otimista. Se o banco rejeitar
@@ -4887,6 +5225,13 @@ const saveNewJogo = () => {
                 if (currentIndex >= 0) state.jogos[currentIndex] = previousJogo;
             } else {
                 state.jogos = state.jogos.filter(j => String(j.id) !== String(jogo.id));
+            }
+            if (activeBatchItem) {
+                activeBatchItem.status = 'pending';
+                activeBatchItem.savedGameId = null;
+                if (state.csvImportBatch === activeBatch) {
+                    renderCsvBatchSlicer();
+                }
             }
             markTableDataChanged('jogos');
             void saveTableSnapshotToCache('jogos');
