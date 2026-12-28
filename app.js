@@ -98,6 +98,11 @@ const state = {
     jogadoresFilterDe: '',
     jogadoresFilterAte: '',
     jogadoresFilterNome: '',
+    cadastroJogadoresFilters: {
+        search: '',
+        temporada: '',
+        posicao: ''
+    },
     isUpdating: false, // Flag para evitar loops de renderização
     
     // Novo estado para filtros multi-seleção
@@ -1146,7 +1151,146 @@ const renderArbitros = () => {
     handleSearch('arbitros');
 };
 
+const CADASTRO_JOGADORES_POSICOES = [
+    'Goleiro',
+    'Lateral-Direito',
+    'Lateral-Esquerdo',
+    'Zagueiro',
+    'Volante',
+    'Meia',
+    'Atacante',
+    'Técnico'
+];
+
+const escapeCadastroOption = (value) => String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+
+const getCadastroJogadoresSeasons = (jogadores = state.jogadores, selectedTemporada = '') => {
+    const seasons = new Set(
+        (jogadores || [])
+            .map(j => String(j?.temporada ?? '').trim())
+            .filter(Boolean)
+    );
+    const normalizedSelected = String(selectedTemporada ?? '').trim();
+    if (normalizedSelected) seasons.add(normalizedSelected);
+    return [...seasons].sort((a, b) => {
+        const numA = Number(a);
+        const numB = Number(b);
+        if (Number.isFinite(numA) && Number.isFinite(numB) && numA !== numB) return numB - numA;
+        return b.localeCompare(a, 'pt-BR', { numeric: true });
+    });
+};
+
+const getCadastroJogadoresPositions = (jogadores = state.jogadores, selectedPosicao = '') => {
+    const extras = new Set();
+    (jogadores || []).forEach(j => {
+        const pos = String(j?.posicao ?? '').trim();
+        if (pos && !CADASTRO_JOGADORES_POSICOES.includes(pos)) extras.add(pos);
+    });
+    const normalizedSelected = String(selectedPosicao ?? '').trim();
+    if (normalizedSelected && !CADASTRO_JOGADORES_POSICOES.includes(normalizedSelected)) {
+        extras.add(normalizedSelected);
+    }
+    return [...CADASTRO_JOGADORES_POSICOES, ...[...extras].sort((a, b) => a.localeCompare(b, 'pt-BR'))];
+};
+
+const buildCadastroSelectOptions = (values, selectedValue = '', emptyLabel = 'Todas') => {
+    const normalizedSelected = String(selectedValue ?? '').trim();
+    return `<option value="">${escapeCadastroOption(emptyLabel)}</option>` + values.map(value => {
+        const safeValue = escapeCadastroOption(value);
+        const selectedAttr = value === normalizedSelected ? ' selected' : '';
+        return `<option value="${safeValue}"${selectedAttr}>${safeValue}</option>`;
+    }).join('');
+};
+
+const hasActiveCadastroJogadoresFilters = (filters = state.cadastroJogadoresFilters) => Boolean(
+    String(filters?.search ?? '').trim()
+    || String(filters?.temporada ?? '').trim()
+    || String(filters?.posicao ?? '').trim()
+);
+
+const formatCadastroJogadoresCount = (filteredCount, totalCount, hasActiveFilters) => (
+    hasActiveFilters
+        ? `Jogadores (${filteredCount} de ${totalCount})`
+        : `Jogadores (${totalCount})`
+);
+
+const getFilteredCadastroRows = (tab, filter, extraFilters = null) => {
+    const dataset = [...(state[tab] || [])];
+    // Sort alphabetically by primary display field
+    dataset.sort((a, b) => {
+        const valA = (a.nome_guerra || a.nome || a.clube || a.campeonato || '').toLowerCase();
+        const valB = (b.nome_guerra || b.nome || b.clube || b.campeonato || '').toLowerCase();
+        return valA.localeCompare(valB);
+    });
+
+    if (tab === 'jogadores') {
+        const activeFilters = state.cadastroJogadoresFilters || { search: '', temporada: '', posicao: '' };
+        const searchQuery = String(filter !== undefined ? filter : activeFilters.search || '').trim().toLowerCase();
+        const temporadaFilter = String(extraFilters?.temporada ?? activeFilters.temporada ?? '').trim();
+        const posicaoFilter = String(extraFilters?.posicao ?? activeFilters.posicao ?? '').trim();
+
+        return dataset.filter(item => {
+            if (temporadaFilter && String(item.temporada ?? '').trim() !== temporadaFilter) return false;
+            if (posicaoFilter && String(item.posicao ?? '').trim() !== posicaoFilter) return false;
+            if (!searchQuery) return true;
+            const searchableText = Object.entries(item)
+                .filter(([key]) => key !== 'foto')
+                .map(([, value]) => value)
+                .join(' ')
+                .toLowerCase();
+            return searchableText.includes(searchQuery);
+        });
+    }
+
+    const normalizedFilter = String(filter ?? '').toLowerCase();
+    return dataset.filter(item => Object.values(item).join(' ').toLowerCase().includes(normalizedFilter));
+};
+
+const refreshCadastroJogadoresFilterOptions = () => {
+    const filters = state.cadastroJogadoresFilters || { search: '', temporada: '', posicao: '' };
+    const temporadaSelect = document.getElementById('cad-filter-temporada');
+    if (temporadaSelect) {
+        const seasons = getCadastroJogadoresSeasons(state.jogadores, filters.temporada);
+        temporadaSelect.innerHTML = buildCadastroSelectOptions(seasons, filters.temporada, 'Todas');
+        temporadaSelect.value = filters.temporada || '';
+    }
+    const posicaoSelect = document.getElementById('cad-filter-posicao');
+    if (posicaoSelect) {
+        const positions = getCadastroJogadoresPositions(state.jogadores, filters.posicao);
+        posicaoSelect.innerHTML = buildCadastroSelectOptions(positions, filters.posicao, 'Todas');
+        posicaoSelect.value = filters.posicao || '';
+    }
+};
+
+const updateCadastroJogadoresList = () => {
+    const filters = state.cadastroJogadoresFilters || { search: '', temporada: '', posicao: '' };
+    const filtered = getFilteredCadastroRows('jogadores', filters.search, filters);
+    const tbody = document.getElementById('table-body-jogadores');
+    if (tbody) tbody.innerHTML = renderTableRows('jogadores', filters.search, filters, filtered);
+    const countEl = document.getElementById('cadastros-jogadores-count');
+    if (countEl) {
+        countEl.textContent = formatCadastroJogadoresCount(
+            filtered.length,
+            state.jogadores.length,
+            hasActiveCadastroJogadoresFilters(filters)
+        );
+    }
+    const clearBtn = document.getElementById('cad-jogadores-clear-filters');
+    if (clearBtn) clearBtn.disabled = !hasActiveCadastroJogadoresFilters(filters);
+};
+
 const renderJogadores = () => {
+    const filters = state.cadastroJogadoresFilters || { search: '', temporada: '', posicao: '' };
+    const seasons = getCadastroJogadoresSeasons(state.jogadores, filters.temporada);
+    const positions = getCadastroJogadoresPositions(state.jogadores, filters.posicao);
+    const initialFiltered = getFilteredCadastroRows('jogadores', filters.search, filters);
+    const hasActiveFilters = hasActiveCadastroJogadoresFilters(filters);
+
     tabContent.innerHTML = `
         <div class="card">
             <div class="card-title"><i class="fas fa-plus"></i> ${state.editingId ? 'Editar' : 'Cadastrar'} Jogador</div>
@@ -1168,8 +1312,22 @@ const renderJogadores = () => {
             </form>
         </div>
         <div class="list-container">
-            <div class="list-header"><h3>Jogadores (${state.jogadores.length})</h3><div class="search-container"><i class="fas fa-search"></i><input type="text" id="search-input" placeholder="Buscar..."></div></div>
-            <table class="data-table"><thead><tr><th>Foto</th><th>Nome</th><th>Posição</th><th>Temporada</th><th>Idade</th><th>Ações</th></tr></thead><tbody id="table-body-jogadores">${renderTableRows('jogadores')}</tbody></table>
+            <div class="list-header list-header-jogadores">
+                <h3 id="cadastros-jogadores-count">${formatCadastroJogadoresCount(initialFiltered.length, state.jogadores.length, hasActiveFilters)}</h3>
+                <div class="list-filters-bar">
+                    <div class="list-filter-field">
+                        <label for="cad-filter-temporada">Temporada</label>
+                        <select id="cad-filter-temporada" aria-label="Filtrar jogadores por temporada">${buildCadastroSelectOptions(seasons, filters.temporada, 'Todas')}</select>
+                    </div>
+                    <div class="list-filter-field">
+                        <label for="cad-filter-posicao">Posição</label>
+                        <select id="cad-filter-posicao" aria-label="Filtrar jogadores por posição">${buildCadastroSelectOptions(positions, filters.posicao, 'Todas')}</select>
+                    </div>
+                    <div class="search-container"><i class="fas fa-search"></i><input type="text" id="search-input" placeholder="Buscar..." value="${escapeCadastroOption(filters.search)}"></div>
+                    <button type="button" class="btn-secondary list-filter-clear" id="cad-jogadores-clear-filters" ${hasActiveFilters ? '' : 'disabled'}><i class="fas fa-eraser"></i> Limpar</button>
+                </div>
+            </div>
+            <table class="data-table"><thead><tr><th>Foto</th><th>Nome</th><th>Posição</th><th>Temporada</th><th>Idade</th><th>Ações</th></tr></thead><tbody id="table-body-jogadores">${renderTableRows('jogadores', filters.search, filters, initialFiltered)}</tbody></table>
         </div>
     `;
     setupPasteHandler('paste-area-jogador', 'foto-input-jogador');
@@ -1222,19 +1380,30 @@ const renderJogadores = () => {
 
         saveData('jogadores', [item]); renderTab('jogadores');
     });
+    document.getElementById('cad-filter-temporada')?.addEventListener('change', (e) => {
+        state.cadastroJogadoresFilters.temporada = e.target.value;
+        updateCadastroJogadoresList();
+    });
+    document.getElementById('cad-filter-posicao')?.addEventListener('change', (e) => {
+        state.cadastroJogadoresFilters.posicao = e.target.value;
+        updateCadastroJogadoresList();
+    });
+    document.getElementById('cad-jogadores-clear-filters')?.addEventListener('click', () => {
+        state.cadastroJogadoresFilters = { search: '', temporada: '', posicao: '' };
+        const temporadaSelect = document.getElementById('cad-filter-temporada');
+        const posicaoSelect = document.getElementById('cad-filter-posicao');
+        const searchInput = document.getElementById('search-input');
+        if (temporadaSelect) temporadaSelect.value = '';
+        if (posicaoSelect) posicaoSelect.value = '';
+        if (searchInput) searchInput.value = '';
+        refreshCadastroJogadoresFilterOptions();
+        updateCadastroJogadoresList();
+    });
     handleSearch('jogadores');
 };
 
-const renderTableRows = (tab, filter = '') => {
-    let dataset = [...state[tab]];
-    // Sort alphabetically by primary display field
-    dataset.sort((a,b) => {
-        const valA = (a.nome_guerra || a.nome || a.clube || a.campeonato || '').toLowerCase();
-        const valB = (b.nome_guerra || b.nome || b.clube || b.campeonato || '').toLowerCase();
-        return valA.localeCompare(valB);
-    });
-
-    const filtered = dataset.filter(item => Object.values(item).join(' ').toLowerCase().includes(filter.toLowerCase()));
+const renderTableRows = (tab, filter, extraFilters = null, preFilteredRows = null) => {
+    const filtered = preFilteredRows || getFilteredCadastroRows(tab, filter, extraFilters);
     if (filtered.length === 0) return '<tr><td colspan="10" style="text-align:center;">Nenhum registro</td></tr>';
     return filtered.map(item => {
         let cells = '';
@@ -6137,6 +6306,13 @@ const handleSearch = (tab) => {
 
     search.addEventListener('input', (event) => {
         const query = event.target.value;
+        if (tab === 'jogadores') {
+            state.cadastroJogadoresFilters.search = query;
+            scheduleInputRender(`cadastro-search-${tab}`, () => {
+                updateCadastroJogadoresList();
+            });
+            return;
+        }
         scheduleInputRender(`cadastro-search-${tab}`, () => {
             const tbody = document.getElementById(`table-body-${tab}`);
             if (tbody) tbody.innerHTML = renderTableRows(tab, query);
@@ -8336,6 +8512,11 @@ const isCadastroFormOpen = () => Boolean(document.querySelector(
 const renderChangedCadastroIfVisible = (table) => {
     const currentHash = window.location.hash.replace('#', '');
     if (!state.isFormActive && currentHash === `cadastros/${table}`) {
+        if (table === 'jogadores') {
+            refreshCadastroJogadoresFilterOptions();
+            updateCadastroJogadoresList();
+            return;
+        }
         const tbody = document.getElementById(`table-body-${table}`);
         if (tbody) tbody.innerHTML = renderTableRows(table);
     }

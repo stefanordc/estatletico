@@ -808,6 +808,70 @@ body.role-user #btn-novo-jogo {
     margin-bottom: 1.5rem;
 }
 
+.list-header-jogadores {
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 1rem;
+}
+
+.list-filters-bar {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+.list-filter-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.list-filter-field label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.list-filter-field select {
+    min-width: 150px;
+    height: 38px;
+    padding: 0.45rem 0.75rem;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    background: var(--card-bg);
+    color: var(--text-main);
+    font-size: 0.9rem;
+    outline: none;
+}
+
+.list-filter-field select:focus {
+    border-color: var(--primary-color);
+}
+
+.list-filters-bar .search-container {
+    width: 240px;
+}
+
+.list-filters-bar .search-container input {
+    height: 38px;
+}
+
+.list-filter-clear {
+    height: 38px;
+    padding: 0 0.9rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.85rem;
+    white-space: nowrap;
+}
+
+.list-filter-clear:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
 .filters-card {
     background: var(--card-bg);
     border-radius: var(--border-radius);
@@ -2439,7 +2503,8 @@ img, canvas {
 }
 
 /* Search */
-[data-theme="dark"] .search-container input {
+[data-theme="dark"] .search-container input,
+[data-theme="dark"] .list-filter-field select {
     background: var(--card-bg);
     border-color: var(--border-color);
     color: var(--text-main);
@@ -2826,6 +2891,35 @@ html, body {
 
     .search-container {
         width: 100%;
+    }
+
+    .list-filters-bar {
+        width: 100%;
+    }
+
+    .list-filter-field,
+    .list-filters-bar .search-container {
+        width: 100%;
+        flex: 1 1 100%;
+    }
+
+    .list-filter-field select {
+        width: 100%;
+        min-height: 44px;
+        height: auto;
+        font-size: 16px;
+    }
+
+    .list-filters-bar .search-container input {
+        min-height: 44px;
+        height: auto;
+    }
+
+    .list-filter-clear {
+        width: 100%;
+        justify-content: center;
+        min-height: 44px;
+        height: auto;
     }
 
     .tabs-container {

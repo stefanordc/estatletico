@@ -1,0 +1,245 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const appSource = fs.readFileSync(path.join(__dirname, '../app.js'), 'utf8');
+
+const sliceBetween = (startMarker, endMarker) => {
+    const start = appSource.indexOf(startMarker);
+    assert.notEqual(start, -1, `Marcador inicial não encontrado: ${startMarker}`);
+    const end = appSource.indexOf(endMarker, start);
+    assert.notEqual(end, -1, `Marcador final não encontrado: ${endMarker}`);
+    return appSource.slice(start, end);
+};
+
+const createFakeElement = (id = '', initialValue = '') => {
+    const listeners = new Map();
+    return {
+        id,
+        value: initialValue,
+        checked: false,
+        disabled: false,
+        innerHTML: '',
+        textContent: '',
+        addEventListener(type, fn) {
+            if (!listeners.has(type)) listeners.set(type, []);
+            listeners.get(type).push(fn);
+        },
+        dispatch(type, extra = {}) {
+            const event = { target: this, preventDefault() {}, ...extra };
+            for (const fn of listeners.get(type) || []) fn(event);
+        }
+    };
+};
+
+const createHarness = (jogadores, adversarios = []) => {
+    const helperBlock = sliceBetween('const CADASTRO_JOGADORES_POSICOES = ', '// ELENCO FUNCTIONS');
+    const searchBlock = sliceBetween('const handleSearch = ', 'const setupPasteHandler = ');
+    const realtimeBlock = sliceBetween('const renderChangedCadastroIfVisible = ', 'const enrichJogos = ');
+
+    const elements = new Map();
+    const registerEl = (id, value = '') => {
+        const el = createFakeElement(id, value);
+        elements.set(id, el);
+        return el;
+    };
+
+    const tabContent = {
+        _html: '',
+        get innerHTML() {
+            return this._html;
+        },
+        set innerHTML(html) {
+            this._html = html;
+            elements.clear();
+            const searchMatch = html.match(/id="search-input"[^>]*value="([^"]*)"/);
+            const selectedTemp = html.match(/id="cad-filter-temporada"[\s\S]*?<option value="([^"]*)" selected/);
+            const selectedPos = html.match(/id="cad-filter-posicao"[\s\S]*?<option value="([^"]*)" selected/);
+            const clearDisabled = /id="cad-jogadores-clear-filters"[^>]*disabled/.test(html);
+            const countMatch = html.match(/id="cadastros-jogadores-count">([^<]*)</);
+            const tbodyMatch = html.match(/<tbody id="table-body-jogadores">([\s\S]*?)<\/tbody>/);
+
+            registerEl('form-jogadores');
+            registerEl('fix-season');
+            registerEl('input-temporada', '2026');
+            registerEl('input-fora-do-elenco');
+            registerEl('cad-filter-temporada', selectedTemp ? selectedTemp[1] : '');
+            registerEl('cad-filter-posicao', selectedPos ? selectedPos[1] : '');
+            registerEl('search-input', searchMatch ? searchMatch[1] : '');
+            const clearBtn = registerEl('cad-jogadores-clear-filters');
+            clearBtn.disabled = clearDisabled;
+            const countEl = registerEl('cadastros-jogadores-count');
+            countEl.textContent = countMatch ? countMatch[1] : '';
+            const tbodyEl = registerEl('table-body-jogadores');
+            tbodyEl.innerHTML = tbodyMatch ? tbodyMatch[1] : '';
+        }
+    };
+
+    const context = {
+        tabContent,
+        state: {
+            jogadores: jogadores.map(j => ({ ...j })),
+            adversarios: adversarios.map(a => ({ ...a })),
+            editingId: null,
+            fixedSeason: '2026',
+            isSeasonFixed: false,
+            isFormActive: false,
+            cadastroJogadoresFilters: { search: '', temporada: '', posicao: '' }
+        },
+        window: { location: { hash: '#cadastros/jogadores' } },
+        localStorage: { setItem() {}, getItem() { return null; } },
+        document: {
+            getElementById: (id) => elements.get(id) || null
+        },
+        isAdmin: () => true,
+        calculateAgeAtEndOfYear: () => 28,
+        setupPasteHandler: () => {},
+        setupAutofillHandler: () => {},
+        saveData: () => {},
+        renderTab: () => {},
+        showToast: () => {},
+        scheduleInputRender: (_key, fn) => fn()
+    };
+
+    vm.runInNewContext(
+        `${helperBlock}\n${searchBlock}\n${realtimeBlock}\n` +
+        'globalThis.exports = { getCadastroJogadoresSeasons, getCadastroJogadoresPositions, getFilteredCadastroRows, renderTableRows, renderJogadores, updateCadastroJogadoresList, refreshCadastroJogadoresFilterOptions, renderChangedCadastroIfVisible };',
+        context
+    );
+
+    return { ...context.exports, state: context.state, elements, tabContent, window: context.window };
+};
+
+const sampleJogadores = [
+    { id: 1, nome_completo: 'Givanildo Vieira de Sousa', nome_guerra: 'Hulk', posicao: 'Atacante', temporada: '2026', nascimento: '1986-07-25', foto: 'data:image/png;base64,FAKEBASE64DATA' },
+    { id: 2, nome_completo: 'Givanildo Vieira de Sousa', nome_guerra: 'Hulk', posicao: 'Atacante', temporada: '2025', nascimento: '1986-07-25', foto: 'https://example.com/hulk.png' },
+    { id: 3, nome_completo: 'Everson Felipe Marques Pires', nome_guerra: 'Everson', posicao: 'Goleiro', temporada: '2026', nascimento: '1990-07-22', foto: 'https://example.com/everson.png' },
+    { id: 4, nome_completo: 'Gustavo Henrique Furtado Scarpa', nome_guerra: 'Gustavo Scarpa', posicao: 'Meia', temporada: '2025', nascimento: '1994-01-05', foto: 'https://example.com/scarpa.png' },
+    { id: 5, nome_completo: 'Paulinho Sampaio', nome_guerra: 'Paulinho', posicao: 'Atacante', temporada: '2024', nascimento: '2000-07-15', foto: 'https://example.com/paulinho.png' }
+];
+
+test('ordena temporadas em ordem decrescente sem duplicatas e preserva posições extras', () => {
+    const h = createHarness([
+        ...sampleJogadores,
+        { id: 6, nome_guerra: 'Fulano', posicao: 'Ponta-Esquerda', temporada: '1999' }
+    ]);
+
+    assert.deepEqual(Array.from(h.getCadastroJogadoresSeasons()), ['2026', '2025', '2024', '1999']);
+    const positions = Array.from(h.getCadastroJogadoresPositions());
+    assert.ok(positions.includes('Goleiro'));
+    assert.ok(positions.includes('Atacante'));
+    assert.ok(positions.includes('Técnico'));
+    assert.equal(positions[positions.length - 1], 'Ponta-Esquerda');
+});
+
+test('filtra jogadores cadastrados por temporada, posição e busca combinados sem falso positivo em foto base64', () => {
+    const h = createHarness(sampleJogadores);
+
+    // Somente temporada
+    const only2026 = h.getFilteredCadastroRows('jogadores', '', { temporada: '2026', posicao: '' });
+    assert.deepEqual(Array.from(only2026.map(j => j.id)), [3, 1]);
+
+    // Somente posição
+    const onlyAtacante = h.getFilteredCadastroRows('jogadores', '', { temporada: '', posicao: 'Atacante' });
+    assert.deepEqual(Array.from(onlyAtacante.map(j => j.id)), [1, 2, 5]);
+
+    // Temporada + posição
+    const atacantes2026 = h.getFilteredCadastroRows('jogadores', '', { temporada: '2026', posicao: 'Atacante' });
+    assert.deepEqual(Array.from(atacantes2026.map(j => j.id)), [1]);
+
+    // Temporada + posição + busca textual
+    const buscaHulk2025 = h.getFilteredCadastroRows('jogadores', 'givanildo', { temporada: '2025', posicao: 'Atacante' });
+    assert.deepEqual(Array.from(buscaHulk2025.map(j => j.id)), [2]);
+
+    // Não dá falso positivo no conteúdo base64 da foto
+    const buscaFoto = h.getFilteredCadastroRows('jogadores', 'FAKEBASE64DATA', { temporada: '', posicao: '' });
+    assert.deepEqual(Array.from(buscaFoto), []);
+});
+
+test('renderJogadores conecta selects de temporada e posição, busca, contador e botão limpar', () => {
+    const h = createHarness(sampleJogadores);
+    h.renderJogadores();
+
+    assert.equal(h.elements.get('cadastros-jogadores-count').textContent, 'Jogadores (5)');
+    assert.equal(h.elements.get('cad-jogadores-clear-filters').disabled, true);
+
+    // Filtra por temporada 2026
+    const tempSelect = h.elements.get('cad-filter-temporada');
+    tempSelect.value = '2026';
+    tempSelect.dispatch('change');
+    assert.equal(h.elements.get('cadastros-jogadores-count').textContent, 'Jogadores (2 de 5)');
+    assert.equal(h.elements.get('cad-jogadores-clear-filters').disabled, false);
+    assert.match(h.elements.get('table-body-jogadores').innerHTML, /Everson/);
+    assert.match(h.elements.get('table-body-jogadores').innerHTML, /Hulk/);
+    assert.doesNotMatch(h.elements.get('table-body-jogadores').innerHTML, /Paulinho/);
+
+    // Combina com posição Atacante
+    const posSelect = h.elements.get('cad-filter-posicao');
+    posSelect.value = 'Atacante';
+    posSelect.dispatch('change');
+    assert.equal(h.elements.get('cadastros-jogadores-count').textContent, 'Jogadores (1 de 5)');
+    assert.match(h.elements.get('table-body-jogadores').innerHTML, /Hulk/);
+    assert.doesNotMatch(h.elements.get('table-body-jogadores').innerHTML, /Everson/);
+
+    // Combina com busca sem resultado
+    const searchInput = h.elements.get('search-input');
+    searchInput.value = 'Scarpa';
+    searchInput.dispatch('input');
+    assert.equal(h.elements.get('cadastros-jogadores-count').textContent, 'Jogadores (0 de 5)');
+    assert.match(h.elements.get('table-body-jogadores').innerHTML, /Nenhum registro/);
+
+    // Limpar filtros restaura tudo
+    h.elements.get('cad-jogadores-clear-filters').dispatch('click');
+    assert.deepEqual({ ...h.state.cadastroJogadoresFilters }, { search: '', temporada: '', posicao: '' });
+    assert.equal(h.elements.get('cadastros-jogadores-count').textContent, 'Jogadores (5)');
+    assert.equal(h.elements.get('cad-jogadores-clear-filters').disabled, true);
+    assert.match(h.elements.get('table-body-jogadores').innerHTML, /Paulinho/);
+});
+
+test('mantém os filtros ativos ao re-renderizar a aba e em atualizações em segundo plano', () => {
+    const h = createHarness(sampleJogadores);
+    h.renderJogadores();
+
+    const tempSelect = h.elements.get('cad-filter-temporada');
+    tempSelect.value = '2025';
+    tempSelect.dispatch('change');
+
+    const posSelect = h.elements.get('cad-filter-posicao');
+    posSelect.value = 'Meia';
+    posSelect.dispatch('change');
+
+    // Simula re-render após salvar/editar/excluir
+    h.renderJogadores();
+    assert.equal(h.elements.get('cad-filter-temporada').value, '2025');
+    assert.equal(h.elements.get('cad-filter-posicao').value, 'Meia');
+    assert.equal(h.elements.get('cadastros-jogadores-count').textContent, 'Jogadores (1 de 5)');
+    assert.match(h.elements.get('table-body-jogadores').innerHTML, /Gustavo Scarpa/);
+
+    // Simula chegada de novos registros em segundo plano (realtime/sync)
+    h.state.jogadores.push(
+        { id: 7, nome_completo: 'Igor Gomes', nome_guerra: 'Igor Gomes', posicao: 'Meia', temporada: '2025', nascimento: '1999-03-17', foto: '' },
+        { id: 8, nome_completo: 'Reinaldo', nome_guerra: 'Reinaldo', posicao: 'Atacante', temporada: '1977', nascimento: '1957-01-11', foto: '' }
+    );
+    h.renderChangedCadastroIfVisible('jogadores');
+
+    assert.equal(h.elements.get('cadastros-jogadores-count').textContent, 'Jogadores (2 de 7)');
+    assert.match(h.elements.get('table-body-jogadores').innerHTML, /Gustavo Scarpa/);
+    assert.match(h.elements.get('table-body-jogadores').innerHTML, /Igor Gomes/);
+    assert.doesNotMatch(h.elements.get('table-body-jogadores').innerHTML, /Reinaldo/);
+    assert.match(h.elements.get('cad-filter-temporada').innerHTML, /value="1977"/);
+    assert.equal(h.elements.get('cad-filter-temporada').value, '2025');
+});
+
+test('não altera o comportamento da busca nas outras abas de cadastros', () => {
+    const h = createHarness(sampleJogadores, [
+        { id: 10, clube: 'Flamengo', estado: 'RJ', pais: 'Brasil', escudo: '' },
+        { id: 11, clube: 'Cruzeiro', estado: 'MG', pais: 'Brasil', escudo: '' }
+    ]);
+
+    const html = h.renderTableRows('adversarios', 'flamengo');
+    assert.match(html, /Flamengo/);
+    assert.doesNotMatch(html, /Cruzeiro/);
+});
