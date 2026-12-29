@@ -1019,7 +1019,7 @@ const renderAdversarios = () => {
     tabContent.innerHTML = `
         <div class="card">
             <div class="card-title"><i class="fas fa-plus"></i> ${state.editingId ? 'Editar' : 'Cadastrar Novo'} Adversário</div>
-            <form id="form-adversarios">
+            <form id="form-adversarios" autocomplete="off">
                 <div class="form-grid">
                     <div class="form-group"><label>Clube *</label><input type="text" name="clube" required></div>
                     <div class="form-group"><label>Estado *</label><input type="text" name="estado" required></div>
@@ -1058,7 +1058,7 @@ const renderEstadios = () => {
     tabContent.innerHTML = `
         <div class="card">
             <div class="card-title"><i class="fas fa-plus"></i> ${state.editingId ? 'Editar' : 'Cadastrar Novo'} Estádio</div>
-            <form id="form-estadios">
+            <form id="form-estadios" autocomplete="off">
                 <div class="form-grid">
                     <div class="form-group"><label>Nome *</label><input type="text" name="nome" required></div>
                     <div class="form-group"><label>Estado *</label><input type="text" name="estado" required></div>
@@ -1093,7 +1093,7 @@ const renderCompeticoes = () => {
     tabContent.innerHTML = `
         <div class="card">
             <div class="card-title"><i class="fas fa-plus"></i> ${state.editingId ? 'Editar' : 'Cadastrar'} Competição</div>
-            <form id="form-competicoes">
+            <form id="form-competicoes" autocomplete="off">
                 <div class="form-grid">
                     <div class="form-group"><label>Campeonato *</label><input type="text" name="campeonato" required></div>
                     <div class="form-group"><label>Tipo *</label><select name="tipo" required><option value="">Selecione</option><option value="Regional">Regional</option><option value="Nacional">Nacional</option><option value="Internacional">Internacional</option></select></div>
@@ -1120,7 +1120,7 @@ const renderArbitros = () => {
     tabContent.innerHTML = `
         <div class="card">
             <div class="card-title">${WHISTLE_SVG} ${state.editingId ? 'Editar' : 'Cadastrar'} Árbitro</div>
-            <form id="form-arbitros">
+            <form id="form-arbitros" autocomplete="off">
                 <div class="form-grid">
                     <div class="form-group"><label>Nome *</label><input type="text" name="nome" required></div>
                     <div class="form-group"><label>País *</label><input type="text" name="federacao" value="Brasil" required></div>
@@ -1288,7 +1288,7 @@ const renderJogadores = () => {
     tabContent.innerHTML = `
         <div class="card">
             <div class="card-title"><i class="fas fa-plus"></i> ${state.editingId ? 'Editar' : 'Cadastrar'} Jogador</div>
-            <form id="form-jogadores">
+            <form id="form-jogadores" autocomplete="off">
                 <div class="form-grid">
                     <div class="form-group"><label>Temporada *</label><div style="display:flex;gap:0.5rem;"><input type="text" name="temporada" id="input-temporada" value="${state.fixedSeason}" required><label style="font-size:0.7rem;"><input type="checkbox" id="fix-season" ${state.isSeasonFixed ? 'checked' : ''}> Fixar</label></div></div>
                     <div class="form-group"><label>Nome completo *</label><input type="text" name="nome_completo" id="input-nome-completo" required></div>
@@ -3271,6 +3271,11 @@ const hydratePlayersForSeason = async (season, term) => {
 const setupAutocomplete = (id, sourceKey, field, filterFn = null, onSelect = null, showQuickAdd = true) => {
     const inp = document.getElementById(id); if (!inp) return;
 
+    // Suprime sugestões/histórico nativo do navegador para exibir apenas o autocomplete do projeto.
+    inp.setAttribute?.('autocomplete', 'off');
+    inp.setAttribute?.('autocorrect', 'off');
+    inp.setAttribute?.('spellcheck', 'false');
+
     if (!window._autocompleteOutsideClickBound) {
         document.addEventListener('click', (event) => {
             document.querySelectorAll('.autocomplete-results').forEach(dropdown => {
@@ -4786,7 +4791,7 @@ const renderNovoJogoPage = (jogoToEdit = null, options = {}) => {
                 </div>
             </div>
             ${jogoToEdit ? '' : '<div id="csv-batch-slicer" class="csv-batch-slicer hidden"></div><div id="csv-missing-banner" class="csv-missing-banner hidden"></div>'}
-            <form id="multi-step-form">
+            <form id="multi-step-form" autocomplete="off">
                 ${jogoToEdit ? '' : `
                 <div class="form-block active" id="block-0">
                     <div class="stats-section">
@@ -4815,9 +4820,9 @@ const renderNovoJogoPage = (jogoToEdit = null, options = {}) => {
                 </div>`}
                 <div class="form-block ${jogoToEdit ? 'active' : ''}" id="block-1">
                     <div class="stats-section"><div class="stats-section-title">Dados Básicos do Jogo</div><div class="p-4">
-                        <div class="form-grid"><div class="form-group"><label>Temporada *</label><input type="text" name="temporada" id="game-temporada" required value="${jogoToEdit?.temporada || state.fixedSeason || new Date().getFullYear()}"><label class="checkbox-inline"><input type="checkbox" id="fix-game-season" ${state.isSeasonFixed ? 'checked' : ''}> Fixar Temporada</label></div><div class="form-group"><label>Data *</label><input type="date" name="data" id="game-data" required value="${jogoToEdit?.data || (state.fixedSeason ? `${state.fixedSeason}-01-01` : `${new Date().getFullYear()}-01-01`)}"></div><div class="form-group"><label>Rodada *</label><input type="text" name="rodada" placeholder="Ex: 1ª rodada" required value="${jogoToEdit?.rodada || ''}"></div></div>
-                        <div class="form-grid"><div class="form-group"><label>Campeonato *</label><input type="text" name="campeonato" id="game-campeonato" required value="${jogoToEdit?.campeonato || state.fixedCampeonato}"><label class="checkbox-inline"><input type="checkbox" id="fix-game-camp" ${state.isCampeonatoFixed ? 'checked' : ''}> Fixar Campeonato</label></div><div class="form-group"><label>Estádio *</label><div class="stadium-input-with-photo"><img id="game-estadio-photo" class="stadium-photo-preview" alt="" hidden><div class="autocomplete-container"><input type="text" name="estadio" id="game-estadio" required value="${jogoToEdit?.estadio || ''}"></div></div></div><div class="form-group"><label>Estado do Estádio</label><input type="text" name="estadioEstado" id="game-estadio-estado" readonly value="${jogoToEdit?.estadioEstado || ''}"></div></div>
-                        <div class="form-grid"><div class="form-group"><label>País do Estádio</label><input type="text" name="estadioPais" id="game-estadio-pais" readonly value="${jogoToEdit?.estadioPais || ''}"></div><div class="form-group"><label>Casa *</label><div class="club-input-with-crest"><img id="game-casa-crest" class="club-crest-preview" alt="" hidden><div class="autocomplete-container"><input type="text" name="casa" id="game-casa" required value="${jogoToEdit?.casa || ''}"></div></div></div><div class="form-group"><label>Fora *</label><div class="club-input-with-crest"><img id="game-fora-crest" class="club-crest-preview" alt="" hidden><div class="autocomplete-container"><input type="text" name="fora" id="game-fora" required value="${jogoToEdit?.fora || ''}"></div></div></div></div>
+                        <div class="form-grid"><div class="form-group"><label>Temporada *</label><input type="text" name="temporada" id="game-temporada" autocomplete="off" required value="${jogoToEdit?.temporada || state.fixedSeason || new Date().getFullYear()}"><label class="checkbox-inline"><input type="checkbox" id="fix-game-season" ${state.isSeasonFixed ? 'checked' : ''}> Fixar Temporada</label></div><div class="form-group"><label>Data *</label><input type="date" name="data" id="game-data" required value="${jogoToEdit?.data || (state.fixedSeason ? `${state.fixedSeason}-01-01` : `${new Date().getFullYear()}-01-01`)}"></div><div class="form-group"><label>Rodada *</label><input type="text" name="rodada" autocomplete="off" placeholder="Ex: 1ª rodada" required value="${jogoToEdit?.rodada || ''}"></div></div>
+                        <div class="form-grid"><div class="form-group"><label>Campeonato *</label><input type="text" name="campeonato" id="game-campeonato" autocomplete="off" required value="${jogoToEdit?.campeonato || state.fixedCampeonato}"><label class="checkbox-inline"><input type="checkbox" id="fix-game-camp" ${state.isCampeonatoFixed ? 'checked' : ''}> Fixar Campeonato</label></div><div class="form-group"><label>Estádio *</label><div class="stadium-input-with-photo"><img id="game-estadio-photo" class="stadium-photo-preview" alt="" hidden><div class="autocomplete-container"><input type="text" name="estadio" id="game-estadio" autocomplete="off" required value="${jogoToEdit?.estadio || ''}"></div></div></div><div class="form-group"><label>Estado do Estádio</label><input type="text" name="estadioEstado" id="game-estadio-estado" readonly value="${jogoToEdit?.estadioEstado || ''}"></div></div>
+                        <div class="form-grid"><div class="form-group"><label>País do Estádio</label><input type="text" name="estadioPais" id="game-estadio-pais" readonly value="${jogoToEdit?.estadioPais || ''}"></div><div class="form-group"><label>Casa *</label><div class="club-input-with-crest"><img id="game-casa-crest" class="club-crest-preview" alt="" hidden><div class="autocomplete-container"><input type="text" name="casa" id="game-casa" autocomplete="off" required value="${jogoToEdit?.casa || ''}"></div></div></div><div class="form-group"><label>Fora *</label><div class="club-input-with-crest"><img id="game-fora-crest" class="club-crest-preview" alt="" hidden><div class="autocomplete-container"><input type="text" name="fora" id="game-fora" autocomplete="off" required value="${jogoToEdit?.fora || ''}"></div></div></div></div>
                         <div class="form-grid"><div class="form-group"><label>Gols Casa *</label><input type="number" name="golsCasa" id="game-gols-casa" required value="${jogoToEdit?.golsCasa ?? 0}"></div><div class="form-group"><label>Gols Fora *</label><input type="number" name="golsFora" id="game-gols-fora" required value="${jogoToEdit?.golsFora ?? 0}"></div><div class="form-group"><label>Vencedor</label><input type="text" name="vencedor" id="game-vencedor" readonly value="${jogoToEdit?.vencedor || (jogoToEdit ? '' : 'Empate')}"></div></div>
                     </div></div><div class="flex-end">${jogoToEdit ? '' : '<button type="button" class="btn-secondary" onclick="nextBlock(0)">Voltar</button>'}<button type="button" class="btn-primary" onclick="nextBlock(2)">Avançar <i class="fas fa-chevron-right"></i></button></div>
                 </div>
@@ -4828,7 +4833,7 @@ const renderNovoJogoPage = (jogoToEdit = null, options = {}) => {
                                 <label>Árbitro *</label>
                                 <div style="display:flex; align-items:center; gap:0.5rem; margin-top:0.3rem;">
                                     <img id="img-game-arbitro" src="${DEFAULT_REF_PHOTO}" style="width:38px; height:38px; border-radius:50%; object-fit:cover; border:1px solid #ddd;">
-                                    <input type="text" name="arbitro" id="game-arbitro" required value="${jogoToEdit?.arbitro || ''}" style="margin:0;">
+                                    <input type="text" name="arbitro" id="game-arbitro" autocomplete="off" required value="${jogoToEdit?.arbitro || ''}" style="margin:0;">
                                 </div>
                                 <label class="checkbox-inline" style="margin-top:0.5rem;"><input type="checkbox" id="game-arb-ni" ${jogoToEdit?.arbitro === 'N/I' ? 'checked' : ''}> Não identificado</label>
                             </div>
@@ -4842,26 +4847,26 @@ const renderNovoJogoPage = (jogoToEdit = null, options = {}) => {
                                 <label>Assistente 1</label>
                                 <div style="display:flex; align-items:center; gap:0.5rem; margin-top:0.3rem;">
                                     <img id="img-game-assistente1" src="${DEFAULT_REF_PHOTO}" style="width:38px; height:38px; border-radius:50%; object-fit:cover; border:1px solid #ddd;">
-                                    <input type="text" name="assistente1" id="game-assistente1" value="${jogoToEdit?.assistente1 || ''}" style="margin:0;">
+                                    <input type="text" name="assistente1" id="game-assistente1" autocomplete="off" value="${jogoToEdit?.assistente1 || ''}" style="margin:0;">
                                 </div>
                             </div>
                             <div class="form-group">
                                 <label>Assistente 2</label>
                                 <div style="display:flex; align-items:center; gap:0.5rem; margin-top:0.3rem;">
                                     <img id="img-game-assistente2" src="${DEFAULT_REF_PHOTO}" style="width:38px; height:38px; border-radius:50%; object-fit:cover; border:1px solid #ddd;">
-                                    <input type="text" name="assistente2" id="game-assistente2" value="${jogoToEdit?.assistente2 || ''}" style="margin:0;">
+                                    <input type="text" name="assistente2" id="game-assistente2" autocomplete="off" value="${jogoToEdit?.assistente2 || ''}" style="margin:0;">
                                 </div>
                             </div>
                             <div class="form-group">
                                 <label>VAR</label>
                                 <div style="display:flex; align-items:center; gap:0.5rem; margin-top:0.3rem;">
                                     <img id="img-game-var" src="${DEFAULT_REF_PHOTO}" style="width:38px; height:38px; border-radius:50%; object-fit:cover; border:1px solid #ddd;">
-                                    <input type="text" name="varArbitro" id="game-var" value="${jogoToEdit?.varArbitro || ''}" style="margin:0;">
+                                    <input type="text" name="varArbitro" id="game-var" autocomplete="off" value="${jogoToEdit?.varArbitro || ''}" style="margin:0;">
                                 </div>
                             </div>
                         </div>
-                        <div class="form-grid"><div class="form-group"><label>Público *</label><input type="text" name="publico" id="game-publico" required value="${!jogoToEdit || jogoToEdit.publico === 'N/I' || jogoToEdit.publico === null || jogoToEdit.publico === undefined || jogoToEdit.publico === '' ? '' : formatPublico(jogoToEdit.publico)}"><label class="checkbox-inline"><input type="checkbox" id="game-pub-ni" ${jogoToEdit && (jogoToEdit.publico === 'N/I' || jogoToEdit.publico === null || jogoToEdit.publico === undefined || jogoToEdit.publico === '') ? 'checked' : ''}> Não identificado</label></div><div class="form-group"><label>Renda (R$) *</label><input type="text" name="renda" id="game-renda" required value="${!jogoToEdit || jogoToEdit.renda === 'N/I' || jogoToEdit.renda === null || jogoToEdit.renda === undefined || jogoToEdit.renda === '' ? '' : formatRenda(jogoToEdit.renda)}"><label class="checkbox-inline"><input type="checkbox" id="game-ren-ni" ${jogoToEdit && (jogoToEdit.renda === 'N/I' || jogoToEdit.renda === null || jogoToEdit.renda === undefined || jogoToEdit.renda === '') ? 'checked' : ''}> Não identificada</label></div><div class="form-group"><label>Ticket Médio</label><input type="text" name="ticketMedio" id="game-ticket-label" readonly value="N/I"><label class="checkbox-inline"><input type="checkbox" id="game-portoes-fechados" ${jogoToEdit?.portoesFechados ? 'checked' : ''}> Portões fechados</label></div></div>
-                        <div class="form-grid tecnico-form-grid"><div class="form-group"><label>Técnico do Atlético *</label><input type="text" name="tecnicoGalo" id="game-tecnico-galo" required value="${jogoToEdit?.tecnicoGalo || state.fixedTecnicoAtle}"><label class="checkbox-inline"><input type="checkbox" id="fix-game-tec" ${state.isTecnicoFixed ? 'checked' : ''}> Fixar técnico</label></div><div class="form-group"><label>Técnico do Adversário *</label><input type="text" name="tecnicoAdv" id="game-tecnico-adv" required value="${jogoToEdit?.tecnicoAdv || ''}"></div></div>
+                        <div class="form-grid"><div class="form-group"><label>Público *</label><input type="text" name="publico" id="game-publico" autocomplete="off" required value="${!jogoToEdit || jogoToEdit.publico === 'N/I' || jogoToEdit.publico === null || jogoToEdit.publico === undefined || jogoToEdit.publico === '' ? '' : formatPublico(jogoToEdit.publico)}"><label class="checkbox-inline"><input type="checkbox" id="game-pub-ni" ${jogoToEdit && (jogoToEdit.publico === 'N/I' || jogoToEdit.publico === null || jogoToEdit.publico === undefined || jogoToEdit.publico === '') ? 'checked' : ''}> Não identificado</label></div><div class="form-group"><label>Renda (R$) *</label><input type="text" name="renda" id="game-renda" autocomplete="off" required value="${!jogoToEdit || jogoToEdit.renda === 'N/I' || jogoToEdit.renda === null || jogoToEdit.renda === undefined || jogoToEdit.renda === '' ? '' : formatRenda(jogoToEdit.renda)}"><label class="checkbox-inline"><input type="checkbox" id="game-ren-ni" ${jogoToEdit && (jogoToEdit.renda === 'N/I' || jogoToEdit.renda === null || jogoToEdit.renda === undefined || jogoToEdit.renda === '') ? 'checked' : ''}> Não identificada</label></div><div class="form-group"><label>Ticket Médio</label><input type="text" name="ticketMedio" id="game-ticket-label" readonly value="N/I"><label class="checkbox-inline"><input type="checkbox" id="game-portoes-fechados" ${jogoToEdit?.portoesFechados ? 'checked' : ''}> Portões fechados</label></div></div>
+                        <div class="form-grid tecnico-form-grid"><div class="form-group"><label>Técnico do Atlético *</label><input type="text" name="tecnicoGalo" id="game-tecnico-galo" autocomplete="off" required value="${jogoToEdit?.tecnicoGalo || state.fixedTecnicoAtle}"><label class="checkbox-inline"><input type="checkbox" id="fix-game-tec" ${state.isTecnicoFixed ? 'checked' : ''}> Fixar técnico</label></div><div class="form-group"><label>Técnico do Adversário *</label><input type="text" name="tecnicoAdv" id="game-tecnico-adv" autocomplete="off" required value="${jogoToEdit?.tecnicoAdv || ''}"></div></div>
                     </div></div><div class="flex-end"><button type="button" class="btn-secondary" onclick="nextBlock(1)">Voltar</button><button type="button" class="btn-primary" onclick="nextBlock(3)">Avançar <i class="fas fa-chevron-right"></i></button></div>
                 </div>
                 <div class="form-block" id="block-3"><div class="stats-section"><div class="stats-section-title">Pênaltis</div><div class="p-4"><div class="form-group" style="width:200px;"><label>Pênaltis</label><select name="penaltis" id="game-penaltis-toggle"><option value="Não" ${jogoToEdit?.penaltis === 'Não' ? 'selected' : ''}>Não</option><option value="Sim" ${jogoToEdit?.penaltis === 'Sim' ? 'selected' : ''}>Sim</option></select></div><div id="penaltis-placar" style="display:${jogoToEdit?.penaltis === 'Sim' ? 'grid' : 'none'};" class="form-grid"><div class="form-group"><label>Gols Pênaltis Casa</label><input type="number" name="penaltisCasa" id="game-pen-casa" value="${jogoToEdit?.penaltisCasa || 0}"></div><div class="form-group"><label>Gols Pênaltis Fora</label><input type="number" name="penaltisFora" id="game-pen-fora" value="${jogoToEdit?.penaltisFora || 0}"></div></div><div class="form-group" style="margin-top:2rem;"><label>Observações</label><textarea name="observacao" rows="6" placeholder="Observações da partida...">${jogoToEdit?.observacao || ''}</textarea></div></div></div><div class="flex-end"><button type="button" class="btn-secondary" onclick="nextBlock(2)">Voltar</button><button type="button" class="btn-primary" onclick="nextBlock(4)">Avançar <i class="fas fa-chevron-right"></i></button></div></div>
