@@ -7151,6 +7151,17 @@ const validateBlock = (n) => {
         const val = inp.value ? inp.value.trim() : '';
         if (val === '' || val === 'Selecione...') {
             inp.classList.add('invalid');
+            if (!inp.dataset.invalidClearBound) {
+                const clearInvalid = () => {
+                    const currentVal = inp.value ? inp.value.trim() : '';
+                    if (inp.disabled || (currentVal !== '' && currentVal !== 'Selecione...')) {
+                        inp.classList.remove('invalid');
+                    }
+                };
+                inp.addEventListener('input', clearInvalid);
+                inp.addEventListener('change', clearInvalid);
+                inp.dataset.invalidClearBound = 'true';
+            }
             valid = false;
         } else {
             inp.classList.remove('invalid');

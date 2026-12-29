@@ -2102,7 +2102,16 @@ input.invalid, select.invalid {
 .stats-table .invalid, .form-group .invalid {
     border-color: #e74c3c !important;
     background-color: #fff5f5 !important;
+    color: #222222 !important;
     box-shadow: 0 0 5px rgba(231, 76, 60, 0.2);
+}
+
+[data-theme="dark"] .stats-table .invalid,
+[data-theme="dark"] .form-group .invalid {
+    border-color: #ff6b6b !important;
+    background-color: #2b1618 !important;
+    color: #ffffff !important;
+    box-shadow: 0 0 0 2px rgba(255, 107, 107, 0.25);
 }
 
 .invalid-feedback {
