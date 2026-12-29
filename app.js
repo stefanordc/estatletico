@@ -403,6 +403,20 @@ const saveData = async (key, data) => {
                 console.error('Erro ao salvar dados:', error);
                 throw new Error(error.message || `O banco recusou o cadastro de ${key}.`);
             } else {
+                const mediaCol = window.EstatleticoSync?.MEDIA_COLUMN?.[key];
+                if (mediaCol) {
+                    data.forEach(item => {
+                        if (item?.id === undefined || item?.id === null) return;
+                        const descriptor = Object.getOwnPropertyDescriptor(item, mediaCol);
+                        const mKey = window.EstatleticoSync.mediaKey(key, item.id);
+                        if (descriptor && !descriptor.get && descriptor.value !== undefined) {
+                            mediaValues.set(mKey, descriptor.value || '');
+                            void idbCache.set(`estatletico_media:${mKey}`, { value: descriptor.value || '' });
+                        } else {
+                            invalidateMedia(key, item.id);
+                        }
+                    });
+                }
                 invalidateCache(); // Invalida o cache ao salvar no banco
                 void saveTableSnapshotToCache(key);
             }
@@ -1445,14 +1459,19 @@ const renderElenco = () => {
     populateFilter('elenco-filter-nome', [...new Set(state.jogadores.map(j => j.nome_guerra))]);
     populateFilter('elenco-filter-nacionalidade', [...new Set(state.jogadores.map(j => j.nacionalidade))]);
 
+    const fallbackAvatar = 'https://www.gravatar.com/avatar/00000000000000000000000000000000?d=mp&f=y';
+    const pendingPhotoIds = [];
+
     grid.innerHTML = filtered.length === 0 ? '<div style="grid-column:1/-1;text-align:center;padding:3rem;border-radius:8px;" class="detail-section-bg">Nenhum jogador encontrado para os filtros selecionados.</div>' : 
         filtered.map(j => {
-            let photoUrl = j.foto && j.foto.trim() !== '' ? j.foto : null;
-            if (!photoUrl) photoUrl = 'https://www.gravatar.com/avatar/00000000000000000000000000000000?d=mp&f=y';
+            const rawPhoto = j.foto && j.foto.trim() !== '' ? j.foto : '';
+            const hasUsablePhoto = isUsableMediaSrc(rawPhoto);
+            const photoUrl = hasUsablePhoto ? rawPhoto : fallbackAvatar;
+            if (!hasUsablePhoto && j.id != null) pendingPhotoIds.push(j.id);
 
             return `
                 <div class="player-card ${j.foraDoElenco && (!fTemp || fTemp === '2026') ? 'grayscale' : ''}" onclick="showPlayerDetail(${j.id}, event)">
-                    <img src="${photoUrl}" alt="${j.nome_guerra}" onerror="this.src='https://www.gravatar.com/avatar/00000000000000000000000000000000?d=mp&f=y'">
+                    <img src="${photoUrl}" data-elenco-player-id="${j.id}" alt="${j.nome_guerra}" onerror="this.src='${fallbackAvatar}'">
                     <h3>${j.nome_guerra}</h3>
                     <div class="pos">${j.posicao}</div>
                     <div class="meta">
@@ -1462,6 +1481,16 @@ const renderElenco = () => {
                 </div>
             `;
         }).join('');
+
+    if (pendingPhotoIds.length && window.EstatleticoSync?.MEDIA_COLUMN?.jogadores) {
+        pendingPhotoIds.forEach(playerId => {
+            void requestMedia('jogadores', playerId).then(loaded => {
+                if (!isUsableMediaSrc(loaded)) return;
+                const img = grid.querySelector(`img[data-elenco-player-id="${playerId}"]`);
+                if (img && img.isConnected) img.src = loaded;
+            }).catch(() => {});
+        });
+    }
 };
 
 const showPlayerDetail = (playerId, event) => {
@@ -9420,7 +9449,7 @@ const attachMediaAccessors = (tableName, rows) => {
         const descriptor = Object.getOwnPropertyDescriptor(row, column);
         if (descriptor?.get) return;
         const key = syncTools.mediaKey(tableName, row.id);
-        if (descriptor && descriptor.value !== undefined && !mediaValues.has(key)) {
+        if (descriptor && descriptor.value !== undefined) {
             mediaValues.set(key, descriptor.value || '');
             void idbCache.set(`estatletico_media:${key}`, { value: descriptor.value || '' });
         }
@@ -9464,9 +9493,15 @@ const mergeServerRowsWithLocalState = (table, serverRows) => {
 
 // Atualizações em segundo plano não podem recriar um formulário de cadastro:
 // recriar o DOM descarta texto, seleção e imagem que ainda não foram salvos.
-const isCadastroFormOpen = () => Boolean(document.querySelector(
-    '#form-adversarios, #form-estadios, #form-competicoes, #form-arbitros, #form-jogadores'
-));
+// A seção de cadastros permanece no DOM com a classe "hidden" quando o usuário
+// navega para outras páginas (ex.: Elenco), por isso só bloqueia se estiver visível.
+const isCadastroFormOpen = () => {
+    const cadastrosSection = document.getElementById('cadastros-section');
+    if (!cadastrosSection || cadastrosSection.classList.contains('hidden')) return false;
+    return Boolean(cadastrosSection.querySelector(
+        '#form-adversarios, #form-estadios, #form-competicoes, #form-arbitros, #form-jogadores'
+    ));
+};
 
 const renderChangedCadastroIfVisible = (table) => {
     const currentHash = window.location.hash.replace('#', '');
