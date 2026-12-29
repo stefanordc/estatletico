@@ -4605,8 +4605,8 @@ const applyResolvedGameCsvToForm = (resolved) => {
         updateRefereeInfo();
     }
 
-    if (match.publicoNaoIdentificado) {
-        const pubNi = document.getElementById('game-pub-ni');
+    const pubNi = document.getElementById('game-pub-ni');
+    if (match.publicoNaoIdentificado || match.publico === null || match.publico === undefined) {
         if (pubNi) {
             pubNi.checked = true;
             pubNi.dispatchEvent(new Event('change', { bubbles: true }));
@@ -4614,7 +4614,16 @@ const applyResolvedGameCsvToForm = (resolved) => {
     } else {
         setFormattedPublicoInput(match.publico);
     }
-    setFormattedRendaInput(match.renda);
+
+    const renNi = document.getElementById('game-ren-ni');
+    if (match.rendaNaoIdentificada || match.renda === null || match.renda === undefined) {
+        if (renNi) {
+            renNi.checked = true;
+            renNi.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    } else {
+        setFormattedRendaInput(match.renda);
+    }
 
     const tecGaloInp = document.getElementById('game-tecnico-galo');
     if (tecGaloInp) {
@@ -4851,7 +4860,7 @@ const renderNovoJogoPage = (jogoToEdit = null, options = {}) => {
                                 </div>
                             </div>
                         </div>
-                        <div class="form-grid"><div class="form-group"><label>Público *</label><input type="text" name="publico" id="game-publico" required value="${jogoToEdit?.publico === 'N/I' ? '' : formatPublico(jogoToEdit?.publico)}"><label class="checkbox-inline"><input type="checkbox" id="game-pub-ni" ${jogoToEdit?.publico === 'N/I' ? 'checked' : ''}> Não identificado</label></div><div class="form-group"><label>Renda (R$) *</label><input type="text" name="renda" id="game-renda" required value="${jogoToEdit?.renda === 'N/I' ? '' : formatRenda(jogoToEdit?.renda)}"><label class="checkbox-inline"><input type="checkbox" id="game-ren-ni" ${jogoToEdit?.renda === 'N/I' ? 'checked' : ''}> Não identificada</label></div><div class="form-group"><label>Ticket Médio</label><input type="text" name="ticketMedio" id="game-ticket-label" readonly value="N/I"><label class="checkbox-inline"><input type="checkbox" id="game-portoes-fechados" ${jogoToEdit?.portoesFechados ? 'checked' : ''}> Portões fechados</label></div></div>
+                        <div class="form-grid"><div class="form-group"><label>Público *</label><input type="text" name="publico" id="game-publico" required value="${!jogoToEdit || jogoToEdit.publico === 'N/I' || jogoToEdit.publico === null || jogoToEdit.publico === undefined || jogoToEdit.publico === '' ? '' : formatPublico(jogoToEdit.publico)}"><label class="checkbox-inline"><input type="checkbox" id="game-pub-ni" ${jogoToEdit && (jogoToEdit.publico === 'N/I' || jogoToEdit.publico === null || jogoToEdit.publico === undefined || jogoToEdit.publico === '') ? 'checked' : ''}> Não identificado</label></div><div class="form-group"><label>Renda (R$) *</label><input type="text" name="renda" id="game-renda" required value="${!jogoToEdit || jogoToEdit.renda === 'N/I' || jogoToEdit.renda === null || jogoToEdit.renda === undefined || jogoToEdit.renda === '' ? '' : formatRenda(jogoToEdit.renda)}"><label class="checkbox-inline"><input type="checkbox" id="game-ren-ni" ${jogoToEdit && (jogoToEdit.renda === 'N/I' || jogoToEdit.renda === null || jogoToEdit.renda === undefined || jogoToEdit.renda === '') ? 'checked' : ''}> Não identificada</label></div><div class="form-group"><label>Ticket Médio</label><input type="text" name="ticketMedio" id="game-ticket-label" readonly value="N/I"><label class="checkbox-inline"><input type="checkbox" id="game-portoes-fechados" ${jogoToEdit?.portoesFechados ? 'checked' : ''}> Portões fechados</label></div></div>
                         <div class="form-grid tecnico-form-grid"><div class="form-group"><label>Técnico do Atlético *</label><input type="text" name="tecnicoGalo" id="game-tecnico-galo" required value="${jogoToEdit?.tecnicoGalo || state.fixedTecnicoAtle}"><label class="checkbox-inline"><input type="checkbox" id="fix-game-tec" ${state.isTecnicoFixed ? 'checked' : ''}> Fixar técnico</label></div><div class="form-group"><label>Técnico do Adversário *</label><input type="text" name="tecnicoAdv" id="game-tecnico-adv" required value="${jogoToEdit?.tecnicoAdv || ''}"></div></div>
                     </div></div><div class="flex-end"><button type="button" class="btn-secondary" onclick="nextBlock(1)">Voltar</button><button type="button" class="btn-primary" onclick="nextBlock(3)">Avançar <i class="fas fa-chevron-right"></i></button></div>
                 </div>

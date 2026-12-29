@@ -315,3 +315,89 @@ test('openQuickAddModal não autopreenche nem vincula dados de outro jogador hom
     assert.doesNotMatch(html, /carlos-2015\.png/);
     assert.doesNotMatch(html, /value="Atacante"\s+selected/);
 });
+
+test('applyResolvedGameCsvToForm marca checkboxes Não identificado/Não identificada quando público ou renda não vêm no CSV', () => {
+    const applyBlock = sliceBetween('const setFormattedPublicoInput = ', 'const applyGameCsvImportAndAdvance = ');
+    const makeInput = (id) => {
+        const el = {
+            id,
+            value: '',
+            checked: false,
+            disabled: false,
+            dataset: {},
+            innerHTML: '',
+            parentElement: { classList: { remove() {}, add() {}, toggle() {} } },
+            lastElementChild: null,
+            _changes: 0,
+            dispatchEvent(ev) {
+                if (ev.type === 'change') {
+                    this._changes++;
+                    if (typeof this.onchange === 'function') this.onchange();
+                }
+            }
+        };
+        return el;
+    };
+
+    const els = Object.fromEntries([
+        'game-temporada', 'game-data', 'game-campeonato', 'game-estadio', 'game-estadio-estado', 'game-estadio-pais',
+        'game-casa', 'game-fora', 'game-gols-casa', 'game-gols-fora',
+        'game-arbitro', 'game-arb-ni', 'game-arbitro-federacao',
+        'game-publico', 'game-pub-ni', 'game-renda', 'game-ren-ni',
+        'game-tecnico-galo', 'game-tecnico-adv', 'lineup-galo-body'
+    ].map(id => [id, makeInput(id)]));
+
+    // Simula setupNIToggle nos checkboxes
+    const bindNi = (ckId, inpId) => {
+        els[ckId].onchange = () => {
+            els[inpId].disabled = els[ckId].checked;
+            if (els[ckId].checked) els[inpId].value = '';
+        };
+    };
+    bindNi('game-pub-ni', 'game-publico');
+    bindNi('game-ren-ni', 'game-renda');
+
+    const context = {
+        Event: class Event { constructor(type) { this.type = type; } },
+        state: { csvImportTeamsLocked: false },
+        document: {
+            getElementById: (id) => els[id] || null,
+            querySelector: () => null
+        },
+        formatPublico: (v) => Number(v).toLocaleString('pt-BR'),
+        formatRenda: (v) => String(v),
+        updateGameClubCrest: () => {},
+        updateGameStadiumPhoto: () => {},
+        updateRefereeInfo: () => {},
+        addLineupRow: () => {},
+        syncLineupSubstitutionsFromEntries: () => {},
+        syncFirstLineupGoalsConceded: () => {},
+        DEFAULT_PLAYER_PHOTO: 'placeholder'
+    };
+
+    vm.runInNewContext(`${applyBlock}\nglobalThis.applyResolvedGameCsvToForm = applyResolvedGameCsvToForm;`, context);
+
+    // Cenário 1: Público presente (1511), Renda ausente (null)
+    context.applyResolvedGameCsvToForm({
+        match: { temporada: '1997', dataIso: '1997-01-26', publico: 1511, renda: null, hasExplicitSubstitutions: true },
+        players: []
+    });
+    assert.equal(els['game-pub-ni'].checked, false);
+    assert.equal(els['game-publico'].disabled, false);
+    assert.equal(els['game-publico'].value, '1.511');
+    assert.equal(els['game-ren-ni'].checked, true);
+    assert.equal(els['game-renda'].disabled, true);
+    assert.equal(els['game-renda'].value, '');
+
+    // Cenário 2: Público e Renda ausentes (null)
+    context.applyResolvedGameCsvToForm({
+        match: { temporada: '1998', dataIso: '1998-11-07', publico: null, renda: null, hasExplicitSubstitutions: true },
+        players: []
+    });
+    assert.equal(els['game-pub-ni'].checked, true);
+    assert.equal(els['game-publico'].disabled, true);
+    assert.equal(els['game-publico'].value, '');
+    assert.equal(els['game-ren-ni'].checked, true);
+    assert.equal(els['game-renda'].disabled, true);
+    assert.equal(els['game-renda'].value, '');
+});
