@@ -9378,6 +9378,68 @@ const bindInlineTypeahead = (inputId, getCandidates) => {
     });
 };
 
+const updateTecnicosKpiCards = (rows) => {
+    const totalEl = document.getElementById('tec-kpi-total');
+    const totalSubEl = document.getElementById('tec-kpi-total-sub');
+    const mediaEl = document.getElementById('tec-kpi-tempo-medio');
+    const mediaSubEl = document.getElementById('tec-kpi-tempo-medio-sub');
+    const umAnoEl = document.getElementById('tec-kpi-um-ano-mais');
+    const umAnoSubEl = document.getElementById('tec-kpi-um-ano-mais-sub');
+    const maiorEl = document.getElementById('tec-kpi-maior-duracao');
+    const maiorSubEl = document.getElementById('tec-kpi-maior-duracao-sub');
+    if (!totalEl && !mediaEl && !umAnoEl && !maiorEl) return;
+
+    const total = rows.length;
+    const uniqueCoaches = new Set(rows.map(r => r.key)).size;
+    if (totalEl) totalEl.textContent = String(total);
+    if (totalSubEl) {
+        totalSubEl.textContent = total > 0 && uniqueCoaches !== total
+            ? `${uniqueCoaches} ${uniqueCoaches === 1 ? 'nome distinto' : 'nomes distintos'}`
+            : (total === 1 ? '1 passagem' : `${total} passagens`);
+    }
+
+    const avgMonths = total > 0
+        ? rows.reduce((sum, r) => sum + (Number(r.tempoMeses) || 0), 0) / total
+        : 0;
+    if (mediaEl) mediaEl.textContent = `${avgMonths.toFixed(1)} meses`;
+    if (mediaSubEl) {
+        const roundedAvg = Math.round(avgMonths);
+        mediaSubEl.textContent = total > 0
+            ? `~${Math.floor(roundedAvg / 12)}a${roundedAvg % 12}m por passagem`
+            : '';
+    }
+
+    const oneYearOrMore = rows.filter(r => (Number(r.tempoMeses) || 0) >= 12).length;
+    if (umAnoEl) umAnoEl.textContent = String(oneYearOrMore);
+    if (umAnoSubEl) {
+        const pct = total > 0 ? (oneYearOrMore / total) * 100 : 0;
+        umAnoSubEl.textContent = total > 0 ? `${pct.toFixed(1)}% do total` : '';
+    }
+
+    let longest = null;
+    rows.forEach(r => {
+        if (!longest
+            || r.tempoMeses > longest.tempoMeses
+            || (r.tempoMeses === longest.tempoMeses && r.diffDays > longest.diffDays)
+            || (r.tempoMeses === longest.tempoMeses && r.diffDays === longest.diffDays && r.jogos > longest.jogos)) {
+            longest = r;
+        }
+    });
+    if (maiorEl) {
+        maiorEl.textContent = longest ? longest.tempoAnosLabel : '-';
+    }
+    if (maiorSubEl) {
+        if (longest) {
+            const passText = longest.totalPassagens > 1 ? ` (${longest.passagemNum}ª pass.)` : '';
+            maiorSubEl.textContent = `${longest.tempoMeses} meses • ${longest.nome}${passText}`;
+            maiorSubEl.title = `${longest.tempoMeses} meses • ${longest.nome}${passText}`;
+        } else {
+            maiorSubEl.textContent = '';
+            maiorSubEl.removeAttribute('title');
+        }
+    }
+};
+
 const renderTecnicosPage = () => {
     const tbody = document.getElementById('table-body-tecnicos-atletico');
     if (!tbody) return;
@@ -9449,6 +9511,7 @@ const renderTecnicosPage = () => {
     rows.sort((a, b) => (b.jogos - a.jogos) || (b.tempoMeses - a.tempoMeses) || (b.aproveitamento - a.aproveitamento));
     const sorted = sortInternal(rows, 'table-tecnicos-atletico');
 
+    updateTecnicosKpiCards(sorted);
     lastRenderedTecnicosRows = new Map(sorted.map(item => [item.stintId, item]));
 
     // Paginação 50 por página

@@ -40,6 +40,12 @@ test('menu lateral inclui Técnicos imediatamente abaixo de Adversários e tabel
         ['Meses', 'Anos']
     );
 
+    // Cards KPI exigidos
+    assert.ok(doc.getElementById('tec-kpi-total'));
+    assert.ok(doc.getElementById('tec-kpi-tempo-medio'));
+    assert.ok(doc.getElementById('tec-kpi-um-ano-mais'));
+    assert.ok(doc.getElementById('tec-kpi-maior-duracao'));
+
     // 18 colunas na ordem solicitada
     const headers = Array.from(doc.querySelectorAll('#table-tecnicos-atletico thead th')).map(th => th.textContent.trim());
     assert.equal(headers.length, 18);
@@ -244,6 +250,13 @@ test('página Técnicos separa passagens individuais, descarta interinos (<= 3 j
     // Renderiza a página completa
     dom.window.__api.renderTecnicosPage();
     const doc = dom.window.document;
+    // Verifica os 4 cards KPI (3 passagens: 12 meses, 6 meses, 3 meses -> média 7.0 meses, 1 com >= 1 ano, maior = 1a0m)
+    assert.equal(doc.getElementById('tec-kpi-total').textContent.trim(), '3');
+    assert.equal(doc.getElementById('tec-kpi-tempo-medio').textContent.trim(), '7.0 meses');
+    assert.equal(doc.getElementById('tec-kpi-um-ano-mais').textContent.trim(), '1');
+    assert.equal(doc.getElementById('tec-kpi-maior-duracao').textContent.trim(), '1a0m');
+    assert.match(doc.getElementById('tec-kpi-maior-duracao-sub').textContent.trim(), /12 meses • Cuca \(1ª pass\.\)/);
+
     let rows = doc.querySelectorAll('#table-body-tecnicos-atletico tr');
     assert.equal(rows.length, 3);
     // 1º lugar (8 jogos): Cuca 1ª passagem
