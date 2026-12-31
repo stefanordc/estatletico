@@ -26,11 +26,11 @@ test('menu lateral inclui Técnicos imediatamente abaixo de Adversários e tabel
     assert.equal(navPages[advIdx + 1], 'tecnicos');
     assert.equal(doc.querySelector('.nav-item[data-page="tecnicos"] span').textContent.trim(), 'Técnicos');
 
-    // Filtros exigidos
-    assert.ok(doc.getElementById('tec-filter-temporada-min'));
-    assert.ok(doc.getElementById('tec-filter-temporada-max'));
-    assert.ok(doc.getElementById('tec-filter-campeonato'));
-    assert.ok(doc.getElementById('tec-filter-tecnico'));
+    // Filtros exigidos (Temporada mín/máx, Campeonato e Técnico são campos digitáveis)
+    assert.equal(doc.getElementById('tec-filter-temporada-min').tagName, 'INPUT');
+    assert.equal(doc.getElementById('tec-filter-temporada-max').tagName, 'INPUT');
+    assert.equal(doc.getElementById('tec-filter-campeonato').tagName, 'INPUT');
+    assert.equal(doc.getElementById('tec-filter-tecnico').tagName, 'INPUT');
     assert.ok(doc.getElementById('tec-filter-periodo-min'));
     assert.ok(doc.getElementById('tec-filter-periodo-max'));
     const unitSelect = doc.getElementById('tec-filter-periodo-unidade');
@@ -329,10 +329,34 @@ test('página Técnicos separa passagens individuais, descarta interinos (<= 3 j
     assert.match(rows[0].cells[2].textContent.trim(), /Cuca.*1ª passagem/);
     assert.equal(rows[0].cells[7].textContent.trim(), '7');
 
-    // Limpar filtros zera temporada mínima e máxima
+    // Verifica autopreenchimento inline ao digitar nos campos de Temporada, Campeonato e Técnico
+    const campInput = doc.getElementById('tec-filter-campeonato');
+    campInput.value = 'Lib';
+    campInput.setSelectionRange(3, 3);
+    campInput.dispatchEvent(new dom.window.InputEvent('input', { inputType: 'insertText', data: 'b' }));
+    assert.equal(campInput.value, 'Libertadores');
+    assert.equal(campInput.selectionStart, 3);
+    assert.equal(campInput.selectionEnd, 'Libertadores'.length);
+
+    const tempMinInput = doc.getElementById('tec-filter-temporada-min');
+    tempMinInput.value = '202';
+    tempMinInput.setSelectionRange(3, 3);
+    tempMinInput.dispatchEvent(new dom.window.InputEvent('input', { inputType: 'insertText', data: '2' }));
+    assert.equal(tempMinInput.value, '2021');
+    assert.equal(tempMinInput.selectionStart, 3);
+    assert.equal(tempMinInput.selectionEnd, 4);
+
+    // Ao apagar (Backspace), não deve forçar autopreenchimento
+    tempMinInput.value = '202';
+    tempMinInput.setSelectionRange(3, 3);
+    tempMinInput.dispatchEvent(new dom.window.InputEvent('input', { inputType: 'deleteContentBackward' }));
+    assert.equal(tempMinInput.value, '202');
+
+    // Limpar filtros zera temporada mínima, máxima e campeonato
     dom.window.__api.clearTecnicosPageFilters();
     assert.equal(doc.getElementById('tec-filter-temporada-min').value, '');
     assert.equal(doc.getElementById('tec-filter-temporada-max').value, '');
+    assert.equal(doc.getElementById('tec-filter-campeonato').value, '');
 
     dom.window.close();
 });

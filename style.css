@@ -3712,7 +3712,7 @@ html, body {
     .tecnicos-range-controls { flex-wrap: wrap; }
     .tecnicos-periodo-controls input,
     .tecnicos-periodo-controls select,
-    .tecnicos-range-controls select { flex: 1 1 90px; }
+    .tecnicos-range-controls .autocomplete-container { flex: 1 1 90px; }
 }
 
 /* Página Técnicos (Atlético) */
@@ -3728,8 +3728,13 @@ html, body {
     gap: 0.5rem;
 }
 
-.tecnicos-range-controls select {
+.tecnicos-range-controls .autocomplete-container {
     flex: 1 1 80px;
+    min-width: 0;
+}
+
+.tecnicos-range-controls input {
+    width: 100%;
     min-width: 0;
 }
 

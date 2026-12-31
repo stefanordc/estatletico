@@ -9249,9 +9249,9 @@ const filterAndAggregateCoachStints = (stints, filters = {}) => {
     const fTemporada = String(filters.temporada || '').trim();
     const rawTempMin = String(filters.temporadaMin ?? '').trim();
     const rawTempMax = String(filters.temporadaMax ?? '').trim();
-    const tempMin = rawTempMin !== '' ? parseInt(rawTempMin, 10) : null;
-    const tempMax = rawTempMax !== '' ? parseInt(rawTempMax, 10) : null;
-    const fCampeonato = String(filters.campeonato || '').trim();
+    const tempMin = /^\d{4}$/.test(rawTempMin) ? parseInt(rawTempMin, 10) : null;
+    const tempMax = /^\d{4}$/.test(rawTempMax) ? parseInt(rawTempMax, 10) : null;
+    const fCampeonato = normalizeString(filters.campeonato || '').trim();
     const fTecnico = normalizeString(filters.tecnico || '').trim();
     const fUnidade = filters.periodoUnidade === 'anos' ? 'anos' : 'meses';
     const rawMin = String(filters.periodoMin ?? '').trim();
@@ -9274,7 +9274,7 @@ const filterAndAggregateCoachStints = (stints, filters = {}) => {
             if (fTemporada && String(seasonYear) !== fTemporada) return false;
             if (tempMin !== null && !isNaN(tempMin) && seasonYear < tempMin) return false;
             if (tempMax !== null && !isNaN(tempMax) && seasonYear > tempMax) return false;
-            if (fCampeonato && String(g.campeonato || '') !== fCampeonato) return false;
+            if (fCampeonato && !normalizeString(g.campeonato || '').includes(fCampeonato)) return false;
             return true;
         });
 
@@ -9350,40 +9350,76 @@ const populateSelectPreserveValue = (selectId, values, emptyLabel) => {
         values.map(v => `<option value="${escapeTecnicoHtml(v)}" ${String(v) === currentVal ? 'selected' : ''}>${escapeTecnicoHtml(v)}</option>`).join('');
 };
 
+const bindInlineTypeahead = (inputId, getCandidates) => {
+    const el = document.getElementById(inputId);
+    if (!el) return;
+    el._getTypeaheadCandidates = getCandidates;
+    if (el.dataset.inlineTypeaheadBound) return;
+    el.dataset.inlineTypeaheadBound = 'true';
+
+    el.addEventListener('input', (event) => {
+        const inputType = event?.inputType || '';
+        if (inputType.startsWith('delete')) return;
+        const typed = el.value;
+        if (!typed) return;
+        const selectionAtEnd = typeof el.selectionStart !== 'number'
+            || (el.selectionStart === typed.length && el.selectionEnd === typed.length);
+        if (!selectionAtEnd) return;
+
+        const normTyped = normalizeString(typed);
+        const candidates = typeof el._getTypeaheadCandidates === 'function' ? el._getTypeaheadCandidates() : [];
+        const match = candidates.find(candidate => normalizeString(candidate).startsWith(normTyped));
+        if (!match || match.length <= typed.length) return;
+
+        el.value = match;
+        if (typeof el.setSelectionRange === 'function') {
+            el.setSelectionRange(typed.length, match.length);
+        }
+    });
+};
+
 const renderTecnicosPage = () => {
     const tbody = document.getElementById('table-body-tecnicos-atletico');
     if (!tbody) return;
 
     const allStints = buildAtleticoCoachStints(state.jogos);
 
-    // Popula opções de Temporada mínima/máxima (desc), Campeonato (asc) e Autocomplete de Técnico
+    // Popula fontes digitáveis com autocomplete + autopreenchimento inline
     const seasons = [...new Set(allStints.flatMap(s => s.games.map(getGameSeasonYear)).filter(y => y > 0))]
         .sort((a, b) => b - a)
         .map(String);
-    populateSelectPreserveValue('tec-filter-temporada-min', seasons, 'Mín.');
-    populateSelectPreserveValue('tec-filter-temporada-max', seasons, 'Máx.');
+    state.tecnicosTemporadasList = seasons.map(valor => ({ valor }));
 
     const camps = [...new Set(allStints.flatMap(s => s.games.map(g => g.campeonato).filter(Boolean)))]
         .sort((a, b) => a.localeCompare(b, 'pt-BR'));
-    populateSelectPreserveValue('tec-filter-campeonato', camps, 'Todos');
+    state.tecnicosCampeonatosList = camps.map(nome => ({ nome }));
 
     const coachNames = [...new Set(allStints.map(s => s.nome))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
     state.tecnicosAtleticoList = coachNames.map(nome => ({ nome }));
-    setupAutocomplete('tec-filter-tecnico', 'tecnicosAtleticoList', 'nome', null, () => {
+
+    const onAutocompleteSelect = () => {
         state.tecnicosPage = 1;
         renderTecnicosPage();
-    });
+    };
+    setupAutocomplete('tec-filter-temporada-min', 'tecnicosTemporadasList', 'valor', null, onAutocompleteSelect, false);
+    setupAutocomplete('tec-filter-temporada-max', 'tecnicosTemporadasList', 'valor', null, onAutocompleteSelect, false);
+    setupAutocomplete('tec-filter-campeonato', 'tecnicosCampeonatosList', 'nome', null, onAutocompleteSelect, false);
+    setupAutocomplete('tec-filter-tecnico', 'tecnicosAtleticoList', 'nome', null, onAutocompleteSelect, false);
+
+    // Registra autopreenchimento inline DEPOIS do setupAutocomplete para a lista suspensa enxergar o prefixo digitado
+    bindInlineTypeahead('tec-filter-temporada-min', () => (state.tecnicosTemporadasList || []).map(item => item.valor));
+    bindInlineTypeahead('tec-filter-temporada-max', () => (state.tecnicosTemporadasList || []).map(item => item.valor));
+    bindInlineTypeahead('tec-filter-campeonato', () => (state.tecnicosCampeonatosList || []).map(item => item.nome));
+    bindInlineTypeahead('tec-filter-tecnico', () => (state.tecnicosAtleticoList || []).map(item => item.nome));
 
     // Vincula eventos de filtro uma única vez
     const section = document.getElementById('tecnicos-section');
     if (section && !section.dataset.tecPageBound) {
-        ['tec-filter-temporada-min', 'tec-filter-temporada-max', 'tec-filter-campeonato', 'tec-filter-periodo-unidade'].forEach(id => {
-            document.getElementById(id)?.addEventListener('change', () => {
-                state.tecnicosPage = 1;
-                renderTecnicosPage();
-            });
+        document.getElementById('tec-filter-periodo-unidade')?.addEventListener('change', () => {
+            state.tecnicosPage = 1;
+            renderTecnicosPage();
         });
-        ['tec-filter-tecnico', 'tec-filter-periodo-min', 'tec-filter-periodo-max'].forEach(id => {
+        ['tec-filter-temporada-min', 'tec-filter-temporada-max', 'tec-filter-campeonato', 'tec-filter-tecnico', 'tec-filter-periodo-min', 'tec-filter-periodo-max'].forEach(id => {
             const el = document.getElementById(id);
             if (el) {
                 const onInput = () => {

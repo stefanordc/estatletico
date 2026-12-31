@@ -1250,20 +1250,20 @@
                     <div class="form-group tecnicos-temporada-group">
                         <label>Temporada</label>
                         <div class="tecnicos-range-controls">
-                            <select id="tec-filter-temporada-min" aria-label="Temporada mínima">
-                                <option value="">Mín.</option>
-                            </select>
+                            <div class="autocomplete-container">
+                                <input type="text" id="tec-filter-temporada-min" inputmode="numeric" maxlength="4" placeholder="Mín." autocomplete="off" aria-label="Temporada mínima">
+                            </div>
                             <span class="tecnicos-periodo-sep">até</span>
-                            <select id="tec-filter-temporada-max" aria-label="Temporada máxima">
-                                <option value="">Máx.</option>
-                            </select>
+                            <div class="autocomplete-container">
+                                <input type="text" id="tec-filter-temporada-max" inputmode="numeric" maxlength="4" placeholder="Máx." autocomplete="off" aria-label="Temporada máxima">
+                            </div>
                         </div>
                     </div>
                     <div class="form-group">
                         <label for="tec-filter-campeonato">Campeonato</label>
-                        <select id="tec-filter-campeonato">
-                            <option value="">Todos</option>
-                        </select>
+                        <div class="autocomplete-container">
+                            <input type="text" id="tec-filter-campeonato" placeholder="Digite o campeonato..." autocomplete="off">
+                        </div>
                     </div>
                     <div class="form-group">
                         <label for="tec-filter-tecnico">Técnico</label>
