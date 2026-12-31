@@ -96,6 +96,7 @@ const state = {
     advClubePage: 1,
     advTecPage: 1,
     atleTecPage: 1, // Página para a nova aba de técnicos do Atlético
+    tecnicosPage: 1, // Página dedicada aos técnicos do Atlético
     jogadoresCurrentPos: 'Geral',
     jogadoresCurrentPage: 1,
     jogadoresFilterDe: '',
@@ -763,6 +764,8 @@ const initMultiSelect = (containerId, options, tabKey, callback) => {
             state.statsMultiFilters[tabKey] = ['Todos', ...options];
         }
         window._msInitialized[tabKey] = true;
+    } else if (state.statsMultiFilters[tabKey]?.includes('Todos')) {
+        state.statsMultiFilters[tabKey] = ['Todos', ...options];
     }
 
     // Só re-renderiza o DOM inteiro caso as opções disponíveis tenham mudado (ex: mudança de ano)
@@ -979,10 +982,15 @@ const showSection = (sectionId, skipHashUpdate = false) => {
         // Garante que a aba correta fique visível ao navegar para Adversários
         window.changeAdvTab(state.advTab || 'clubes');
     }
+    if (sectionId === 'tecnicos') renderTecnicosPage();
     if (sectionId === 'estatisticas') {
-        const firstTab = document.querySelector('#estatisticas-section .tabs-container .tab-btn');
-        if (firstTab && !firstTab.classList.contains('active')) firstTab.click();
-        else renderEstatisticas();
+        const hashTab = window.location.hash.replace('#', '').split('/')[1];
+        const hasValidSubTab = skipHashUpdate && ['coletivas', 'por-fase', 'individuais', 'tecnicos'].includes(hashTab);
+        if (!hasValidSubTab) {
+            const firstTab = document.querySelector('#estatisticas-section .tabs-container .tab-btn');
+            if (firstTab && !firstTab.classList.contains('active')) firstTab.click();
+            else renderEstatisticas();
+        }
     }
     if (sectionId === 'publico-renda') {
         const firstTab = document.querySelector('#publico-renda-section .tabs-container .tab-btn');
@@ -3199,6 +3207,10 @@ window.showJogoDetail = (jogoId, event) => {
         </tr>
     `;
     row.insertAdjacentHTML('afterend', detailHtml);
+    if (!isUsableMediaSrc(rawPhoto) && photoCandidates.length && window.EstatleticoSync?.MEDIA_COLUMN?.jogadores) {
+        const imgEl = document.getElementById(detailImgId);
+        if (imgEl) void loadFirstUsableCoachPhoto(photoCandidates, [imgEl]);
+    }
 };
 
 const populateFilter = (id, values) => {
@@ -6291,37 +6303,69 @@ const renderAtleticoTecnicos = (container) => {
     const fTempDe = parseInt(document.getElementById('stt-filter-temporada-de')?.value) || 0;
     const fTempAte = parseInt(document.getElementById('stt-filter-temporada-ate')?.value) || 9999;
 
+    // Inicializa os filtros multi-seleção ANTES da filtragem para que o estado padrão ('Todos') exista já na 1ª renderização
+    const availableCamps = [...new Set(state.jogos.filter(j => {
+        const anoJogo = parseInt(j.temporada || String(j.data || '').substring(0, 4)) || 0;
+        return (fTempDe === 0 || anoJogo >= fTempDe) && (fTempAte === 9999 || anoJogo <= fTempAte);
+    }).map(j => j.campeonato).filter(Boolean))].sort();
+    initMultiSelect('stt-multi-campeonato', availableCamps, 'tec-campeonato', () => { state.atleTecPage = 1; renderAtleticoTecnicos(container); });
+
+    const avTecs = [...new Set(state.jogos.map(j => j.tecnicoGalo))].filter(Boolean).sort();
+    initMultiSelect('stt-multi-tecnico', avTecs, 'tec-tecnico', () => { state.atleTecPage = 1; renderAtleticoTecnicos(container); });
+
+    const avTipos = [...new Set(state.competicoes.map(c => c.tipo))].filter(Boolean).sort();
+    initMultiSelect('stt-multi-tipo', avTipos, 'tec-tipo', () => { state.atleTecPage = 1; renderAtleticoTecnicos(container); });
+
+    // Bind inputs
+    if (!container.dataset.tecBound) {
+        ['stt-filter-temporada-de', 'stt-filter-temporada-ate'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) {
+                const onSeasonChange = () => {
+                    state.atleTecPage = 1;
+                    scheduleInputRender('stats-tecnicos', () => renderAtleticoTecnicos(container));
+                };
+                el.addEventListener('change', onSeasonChange);
+                el.addEventListener('input', onSeasonChange);
+            }
+        });
+        container.dataset.tecBound = 'true';
+    }
+
     // Obtém filtros Multi
-    const selectedCamps = state.statsMultiFilters['tec-campeonato'] || [];
-    const selectedTecnicos = state.statsMultiFilters['tec-tecnico'] || [];
-    const selectedTipos = state.statsMultiFilters['tec-tipo'] || [];
+    const selectedCamps = state.statsMultiFilters['tec-campeonato'] ?? ['Todos'];
+    const selectedTecnicos = state.statsMultiFilters['tec-tecnico'] ?? ['Todos'];
+    const selectedTipos = state.statsMultiFilters['tec-tipo'] ?? ['Todos'];
 
     let tecnicos = [];
 
     // Recalcular com base nos filtros de jogos
     const tempStats = {};
     state.jogos.forEach(j => {
-        const anoJogo = parseInt(j.temporada || j.data.substring(0, 4)) || 0;
+        const anoJogo = parseInt(j.temporada || String(j.data || '').substring(0, 4)) || 0;
         if (fTempDe > 0 && anoJogo < fTempDe) return;
         if (fTempAte < 9999 && anoJogo > fTempAte) return;
         
         // Filtro Campeonato
+        const isCampSpecific = selectedCamps.length > 0 && !selectedCamps.includes('Todos');
         if (selectedCamps.length > 0 && !selectedCamps.includes(j.campeonato) && !selectedCamps.includes('Todos')) return;
         if (selectedCamps.length === 0) return;
 
-        // Filtro Tipo
-        const comp = state.competicoes.find(c => c.campeonato === j.campeonato);
-        if (selectedTipos.length > 0 && !selectedTipos.includes(comp?.tipo) && !selectedTipos.includes('Todos')) return;
-        if (selectedTipos.length === 0) return;
+        // Filtro Tipo (só aplica se não houver campeonato específico selecionado)
+        if (!isCampSpecific) {
+            const comp = state.competicoes.find(c => c.campeonato === j.campeonato);
+            if (selectedTipos.length > 0 && !selectedTipos.includes(comp?.tipo) && !selectedTipos.includes('Todos')) return;
+            if (selectedTipos.length === 0) return;
+        }
         
         const tecnico = j.tecnicoGalo || 'N/I';
         if (!tempStats[tecnico]) tempStats[tecnico] = { nome: tecnico, jogos: 0, v: 0, e: 0, d: 0, gm: 0, gc: 0, points: 0, cs: 0, cg: 0, campeonatos: [] };
         
         const s = tempStats[tecnico];
         s.jogos++;
-        const isCasa = j.casa === 'Atlético' || j.casa === 'Atlético-MG';
-        const galoGols = isCasa ? parseInt(j.golsCasa) : parseInt(j.golsFora);
-        const advGols = isCasa ? parseInt(j.golsFora) : parseInt(j.golsCasa);
+        const isCasa = isAtletico(j.casa);
+        const galoGols = parseInt(isCasa ? j.golsCasa : j.golsFora) || 0;
+        const advGols = parseInt(isCasa ? j.golsFora : j.golsCasa) || 0;
         s.gm += galoGols; s.gc += advGols;
         if (galoGols > advGols) { s.v++; s.points += 3; }
         else if (galoGols === advGols) { s.e++; s.points += 1; }
@@ -6404,28 +6448,6 @@ const renderAtleticoTecnicos = (container) => {
         </div>
         ${renderTableLegend(['J', 'V', 'E', 'D', 'GM', 'GS', 'SG', 'Aprov', 'CS', 'CG'])}
     `;
-
-    // Inicia Filtros
-    const availableCamps = [...new Set(state.jogos.filter(j => {
-        const anoJogo = parseInt(j.temporada || j.data.substring(0, 4)) || 0;
-        return (fTempDe === 0 || anoJogo >= fTempDe) && (fTempAte === 9999 || anoJogo <= fTempAte);
-    }).map(j => j.campeonato))].sort();
-    initMultiSelect('stt-multi-campeonato', availableCamps, 'tec-campeonato', () => renderAtleticoTecnicos(container));
-
-    const avTecs = [...new Set(state.jogos.map(j => j.tecnicoGalo))].filter(Boolean).sort();
-    initMultiSelect('stt-multi-tecnico', avTecs, 'tec-tecnico', () => renderAtleticoTecnicos(container));
-
-    const avTipos = [...new Set(state.competicoes.map(c => c.tipo))].filter(Boolean).sort();
-    initMultiSelect('stt-multi-tipo', avTipos, 'tec-tipo', () => renderAtleticoTecnicos(container));
-
-    // Bind inputs
-    if (!container.dataset.tecBound) {
-        ['stt-filter-temporada-de', 'stt-filter-temporada-ate'].forEach(id => {
-            const el = document.getElementById(id);
-            if(el) el.addEventListener('change', () => renderAtleticoTecnicos(container));
-        });
-        container.dataset.tecBound = 'true';
-    }
 };
 
 const showAtleticoTecnicoDetail = (tecnicoNome, row) => {
@@ -6438,16 +6460,20 @@ const showAtleticoTecnicoDetail = (tecnicoNome, row) => {
     const tecData = getAtleticoTecnicoStats().find(t => t.nome === tecnicoNome);
     if (!tecData) return;
 
-    // Foto do técnico (Tenta achar no elenco)
-    const player = state.jogadores.find(p => p.nome_guerra === tecnicoNome);
-    const photoUrl = player?.foto || DEFAULT_REF_PHOTO;
+    // Foto do técnico (Tenta achar no elenco, priorizando posição Técnico)
+    const fallbackAvatar = 'https://www.gravatar.com/avatar/00000000000000000000000000000000?d=mp&f=y';
+    const photoCandidates = findCoachPhotoCandidates(tecnicoNome);
+    const preferredCandidate = photoCandidates.find(c => isUsableMediaSrc(c.foto)) || photoCandidates[0] || null;
+    const rawPhoto = preferredCandidate?.foto || '';
+    const photoUrl = isUsableMediaSrc(rawPhoto) ? rawPhoto : fallbackAvatar;
+    const detailImgId = `detail-ate-tec-img-${normalizeString(tecnicoNome).replace(/[^a-z0-9]+/g, '-')}`;
 
     const detailHtml = `
         <tr class="detail-row-tec" id="detail-ate-tec-${tecnicoNome.replace(/\s/g, '-')}">
             <td colspan="11" style="padding:1.5rem;">
                 <div style="display:flex; gap:2rem; flex-wrap:wrap;">
                     <div style="flex: 0 0 150px;">
-                        <img src="${photoUrl}" style="width:150px; height:150px; border-radius:12px; object-fit:cover; border:3px solid var(--border-color); box-shadow:0 4px 10px rgba(0,0,0,0.1);">
+                        <img id="${detailImgId}" src="${photoUrl}" onerror="this.src='${fallbackAvatar}'" style="width:150px; height:150px; border-radius:12px; object-fit:cover; border:3px solid var(--border-color); box-shadow:0 4px 10px rgba(0,0,0,0.1);">
                         <h4 style="margin-top:1rem; text-align:center; color:var(--text-main);">${tecnicoNome}</h4>
                     </div>
                     <div style="flex:1; min-width:300px;">
@@ -6485,6 +6511,10 @@ const showAtleticoTecnicoDetail = (tecnicoNome, row) => {
         </tr>
     `;
     row.insertAdjacentHTML('afterend', detailHtml);
+    if (!isUsableMediaSrc(rawPhoto) && photoCandidates.length && window.EstatleticoSync?.MEDIA_COLUMN?.jogadores) {
+        const imgEl = document.getElementById(detailImgId);
+        if (imgEl) void loadFirstUsableCoachPhoto(photoCandidates, [imgEl]);
+    }
 };
 
 const renderStatsPorFase = (container) => {
@@ -6494,9 +6524,9 @@ const renderStatsPorFase = (container) => {
     const fRodAte = parseInt(document.getElementById('spf-filter-rodada-ate').value) || 999;
 
     // Obtém filtros Multi
-    const selectedCamps = state.statsMultiFilters['fas-campeonato'] || [];
-    const selectedAdvs = state.statsMultiFilters['fas-adversario'] || [];
-    const selectedTipos = state.statsMultiFilters['fas-tipo'] || [];
+    const selectedCamps = state.statsMultiFilters['fas-campeonato'] ?? ['Todos'];
+    const selectedAdvs = state.statsMultiFilters['fas-adversario'] ?? ['Todos'];
+    const selectedTipos = state.statsMultiFilters['fas-tipo'] ?? ['Todos'];
 
     const filteredJogos = state.jogos.filter(j => {
         const anoJogo = parseInt(j.temporada || j.data.substring(0, 4)) || 0;
@@ -6739,9 +6769,9 @@ const renderStatsColetivas = (container) => {
     const estadio = estadioSelect?.value || '';
 
     // Obtém filtros multi
-    const selectedCamps = state.statsMultiFilters['col-campeonato'] || [];
-    const selectedTecnicos = state.statsMultiFilters['col-tecnico'] || [];
-    const selectedTipos = state.statsMultiFilters['col-tipo'] || [];
+    const selectedCamps = state.statsMultiFilters['col-campeonato'] ?? ['Todos'];
+    const selectedTecnicos = state.statsMultiFilters['col-tecnico'] ?? ['Todos'];
+    const selectedTipos = state.statsMultiFilters['col-tipo'] ?? ['Todos'];
 
     const filteredJogos = state.jogos.filter(j => {
         if (mandante === 'Atlético' && !isAtletico(j.casa)) return false;
@@ -6976,10 +7006,10 @@ const renderStatsIndividuais = (container) => {
     const fTempAte = parseInt(document.getElementById('sti-filter-temporada-ate').value) || 9999;
 
     // Obtém filtros Multi
-    const selectedCamps = state.statsMultiFilters['ind-campeonato'] || [];
-    const selectedJogadores = state.statsMultiFilters['ind-jogador'] || [];
-    const selectedPosicoes = state.statsMultiFilters['ind-posicao'] || [];
-    const selectedTipos = state.statsMultiFilters['ind-tipo'] || [];
+    const selectedCamps = state.statsMultiFilters['ind-campeonato'] ?? ['Todos'];
+    const selectedJogadores = state.statsMultiFilters['ind-jogador'] ?? ['Todos'];
+    const selectedPosicoes = state.statsMultiFilters['ind-posicao'] ?? ['Todos'];
+    const selectedTipos = state.statsMultiFilters['ind-tipo'] ?? ['Todos'];
 
     const stats = {};
     state.jogos.forEach(j => {
@@ -8991,6 +9021,513 @@ window.renderAdversariosPage = () => {
     }
 };
 
+// ============================================================
+// PÁGINA DEDICADA: TÉCNICOS DO ATLÉTICO (PASSAGENS INDIVIDUAIS)
+// ============================================================
+const COACH_FALLBACK_AVATAR = 'https://www.gravatar.com/avatar/00000000000000000000000000000000?d=mp&f=y';
+const DAYS_PER_YEAR = 365.25;
+const DAYS_PER_MONTH = DAYS_PER_YEAR / 12;
+const INTERIM_MAX_GAMES = 3;
+const SUSPENSION_BRIDGE_MAX_DAYS = 60;
+
+const escapeTecnicoHtml = (value) => String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+const parseGameDateUTC = (dateStr) => {
+    if (!dateStr) return null;
+    const str = String(dateStr).trim();
+    let match = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (match) return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    match = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (match) return Date.UTC(Number(match[3]), Number(match[2]) - 1, Number(match[1]));
+    const parsed = Date.parse(str);
+    return Number.isFinite(parsed) ? parsed : null;
+};
+
+const formatDateBR = (dateStr) => {
+    if (!dateStr) return 'N/I';
+    const str = String(dateStr).trim();
+    const match = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (match) return `${match[3].padStart(2, '0')}/${match[2].padStart(2, '0')}/${match[1]}`;
+    return str;
+};
+
+const getGameSeasonYear = (game) => {
+    const fromField = parseInt(game?.temporada, 10);
+    if (Number.isFinite(fromField) && fromField > 0) return fromField;
+    const fromDate = parseInt(String(game?.data || '').substring(0, 4), 10);
+    return Number.isFinite(fromDate) && fromDate > 0 ? fromDate : 0;
+};
+
+const getValidAtleticoCoachName = (rawName) => {
+    const cleaned = String(rawName || '').trim();
+    if (!cleaned) return '';
+    const norm = normalizeString(cleaned);
+    if (norm === 'n/i' || norm === 'ni' || norm === 'nao identificado' || norm === 'desconhecido' || norm === '-') {
+        return '';
+    }
+    return cleaned;
+};
+
+const findCoachPhotoCandidates = (coachName, temporadaInicial = null, temporadaFinal = null) => {
+    const targetKey = normalizeString(coachName);
+    if (!targetKey || !Array.isArray(state.jogadores)) return [];
+    const matches = state.jogadores.filter(p => normalizeString(p?.nome_guerra) === targetKey);
+    if (!matches.length) return [];
+
+    const scoreCandidate = (p) => {
+        let score = 0;
+        if (normalizeString(p.posicao) === 'tecnico') score += 10000;
+        const season = parseInt(p.temporada, 10) || 0;
+        if (temporadaInicial && temporadaFinal && season >= temporadaInicial && season <= temporadaFinal) {
+            score += 5000;
+        }
+        return score + season;
+    };
+
+    return [...matches].sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
+};
+
+const loadFirstUsableCoachPhoto = async (candidates, imgElements) => {
+    if (!candidates?.length || !imgElements?.length || !window.EstatleticoSync?.MEDIA_COLUMN?.jogadores) return;
+    for (const candidate of candidates) {
+        if (candidate?.id == null) continue;
+        try {
+            const loaded = await requestMedia('jogadores', candidate.id);
+            if (isUsableMediaSrc(loaded)) {
+                imgElements.forEach(img => {
+                    if (img && img.isConnected) img.src = loaded;
+                });
+                return;
+            }
+        } catch (err) {
+            // Tenta próximo candidato se disponível
+        }
+    }
+};
+
+const buildAtleticoCoachStints = (jogos) => {
+    if (!Array.isArray(jogos) || jogos.length === 0) return [];
+
+    // Ordena todos os jogos cronologicamente (data ascendente; desempate por id)
+    const chronological = jogos
+        .map((game, index) => ({
+            game,
+            dateMs: parseGameDateUTC(game?.data),
+            season: getGameSeasonYear(game),
+            idNum: Number(game?.id) || index
+        }))
+        .sort((a, b) => {
+            const aKey = a.dateMs !== null ? a.dateMs : Date.UTC(a.season || 0, 0, 1);
+            const bKey = b.dateMs !== null ? b.dateMs : Date.UTC(b.season || 0, 0, 1);
+            if (aKey !== bKey) return aKey - bKey;
+            return a.idNum - b.idNum;
+        });
+
+    // Agrupa sequências consecutivas por técnico (jogos sem técnico entram como key: null)
+    const rawRuns = [];
+    chronological.forEach(item => {
+        const coachName = getValidAtleticoCoachName(item.game?.tecnicoGalo);
+        const coachKey = coachName ? normalizeString(coachName) : null;
+        const last = rawRuns[rawRuns.length - 1];
+        if (last && last.key === coachKey) {
+            last.items.push(item);
+        } else {
+            rawRuns.push({ key: coachKey, nome: coachName, items: [item] });
+        }
+    });
+
+    // Descarta sequências com <= 3 jogos (interinos / substituições pontuais / lacunas curtas)
+    const significantRuns = rawRuns.filter(run => run.items.length > INTERIM_MAX_GAMES);
+
+    // Se um técnico teve uma ausência pontual de 1-3 jogos (ex.: suspensão) e retomou logo em seguida,
+    // une os blocos adjacentes na mesma passagem; passagens separadas por outro técnico ou longo intervalo permanecem distintas.
+    const mergedRuns = [];
+    significantRuns.forEach(run => {
+        if (run.key === null) {
+            mergedRuns.push(run);
+            return;
+        }
+        const prev = mergedRuns[mergedRuns.length - 1];
+        if (prev && prev.key === run.key) {
+            const prevDated = prev.items.filter(i => i.dateMs !== null);
+            const nextDated = run.items.filter(i => i.dateMs !== null);
+            const prevLastMs = prevDated.length ? prevDated[prevDated.length - 1].dateMs : null;
+            const nextFirstMs = nextDated.length ? nextDated[0].dateMs : null;
+            const gapDays = (prevLastMs !== null && nextFirstMs !== null)
+                ? (nextFirstMs - prevLastMs) / 86400000
+                : Infinity;
+            if (gapDays <= SUSPENSION_BRIDGE_MAX_DAYS) {
+                prev.items.push(...run.items);
+                return;
+            }
+        }
+        mergedRuns.push({ key: run.key, nome: run.nome, items: [...run.items] });
+    });
+
+    const validStints = mergedRuns.filter(run => run.key !== null);
+    const coachTotals = new Map();
+    validStints.forEach(stint => {
+        coachTotals.set(stint.key, (coachTotals.get(stint.key) || 0) + 1);
+    });
+
+    const coachCounter = new Map();
+    return validStints.map((stint, idx) => {
+        const passagemNum = (coachCounter.get(stint.key) || 0) + 1;
+        coachCounter.set(stint.key, passagemNum);
+        const totalPassagens = coachTotals.get(stint.key) || 1;
+
+        const datedItems = stint.items.filter(i => i.dateMs !== null);
+        const firstDated = datedItems[0] || null;
+        const lastDated = datedItems[datedItems.length - 1] || null;
+        const diffDays = (firstDated && lastDated)
+            ? Math.max(0, (lastDated.dateMs - firstDated.dateMs) / 86400000)
+            : 0;
+        const tempoAnos = diffDays / DAYS_PER_YEAR;
+        const tempoMeses = diffDays / DAYS_PER_MONTH;
+
+        const seasons = stint.items.map(i => i.season).filter(y => y > 0);
+        const temporadaInicial = seasons.length ? Math.min(...seasons) : 0;
+        const temporadaFinal = seasons.length ? Math.max(...seasons) : 0;
+
+        return {
+            stintId: `${stint.key}-${passagemNum}-${idx}`,
+            key: stint.key,
+            nome: stint.nome,
+            passagemNum,
+            totalPassagens,
+            firstDateStr: firstDated?.game?.data || '',
+            lastDateStr: lastDated?.game?.data || '',
+            diffDays,
+            tempoMeses,
+            tempoAnos,
+            temporadaInicial,
+            temporadaFinal,
+            games: stint.items.map(i => i.game)
+        };
+    });
+};
+
+const filterAndAggregateCoachStints = (stints, filters = {}) => {
+    const fTemporada = String(filters.temporada || '').trim();
+    const fCampeonato = String(filters.campeonato || '').trim();
+    const fTecnico = normalizeString(filters.tecnico || '').trim();
+    const fUnidade = filters.periodoUnidade === 'anos' ? 'anos' : 'meses';
+    const rawMin = String(filters.periodoMin ?? '').trim();
+    const rawMax = String(filters.periodoMax ?? '').trim();
+    const minVal = rawMin !== '' ? parseFloat(rawMin.replace(',', '.')) : null;
+    const maxVal = rawMax !== '' ? parseFloat(rawMax.replace(',', '.')) : null;
+
+    const results = [];
+    stints.forEach(stint => {
+        if (fTecnico && !normalizeString(stint.nome).includes(fTecnico)) return;
+
+        const displayedDuration = fUnidade === 'anos'
+            ? Number(stint.tempoAnos.toFixed(2))
+            : Number(stint.tempoMeses.toFixed(1));
+        if (minVal !== null && !isNaN(minVal) && displayedDuration < minVal) return;
+        if (maxVal !== null && !isNaN(maxVal) && displayedDuration > maxVal) return;
+
+        const matchedGames = stint.games.filter(g => {
+            if (fTemporada && String(getGameSeasonYear(g)) !== fTemporada) return false;
+            if (fCampeonato && String(g.campeonato || '') !== fCampeonato) return false;
+            return true;
+        });
+
+        if (matchedGames.length === 0) return;
+
+        let jogos = 0, v = 0, e = 0, d = 0, gm = 0, gs = 0, points = 0, cs = 0, cg = 0;
+        const campeonatosMap = {};
+
+        matchedGames.forEach(g => {
+            const isCasa = isAtletico(g.casa);
+            const galoGols = parseInt(isCasa ? g.golsCasa : g.golsFora, 10) || 0;
+            const advGols = parseInt(isCasa ? g.golsFora : g.golsCasa, 10) || 0;
+            jogos++;
+            gm += galoGols;
+            gs += advGols;
+            if (galoGols > advGols) { v++; points += 3; }
+            else if (galoGols === advGols) { e++; points += 1; }
+            else d++;
+            if (advGols === 0) cs++;
+            if (galoGols === 0) cg++;
+
+            const campName = g.campeonato || 'Outros';
+            if (!campeonatosMap[campName]) {
+                campeonatosMap[campName] = { nome: campName, jogos: 0, v: 0, e: 0, d: 0, gm: 0, gs: 0, points: 0, cs: 0, cg: 0 };
+            }
+            const sc = campeonatosMap[campName];
+            sc.jogos++;
+            sc.gm += galoGols;
+            sc.gs += advGols;
+            if (galoGols > advGols) { sc.v++; sc.points += 3; }
+            else if (galoGols === advGols) { sc.e++; sc.points += 1; }
+            else sc.d++;
+            if (advGols === 0) sc.cs++;
+            if (galoGols === 0) sc.cg++;
+        });
+
+        results.push({
+            ...stint,
+            jogos,
+            v,
+            e,
+            d,
+            gm,
+            gs,
+            saldo: gm - gs,
+            aproveitamento: jogos > 0 ? (points / (jogos * 3)) * 100 : 0,
+            cs,
+            cg,
+            mediaGM: jogos > 0 ? gm / jogos : 0,
+            mediaGS: jogos > 0 ? gs / jogos : 0,
+            campeonatos: Object.values(campeonatosMap).map(c => ({
+                ...c,
+                saldo: c.gm - c.gs,
+                aproveitamento: c.jogos > 0 ? ((c.points / (c.jogos * 3)) * 100).toFixed(2) : '0.00'
+            }))
+        });
+    });
+
+    return results;
+};
+
+let lastRenderedTecnicosRows = new Map();
+
+const populateSelectPreserveValue = (selectId, values, emptyLabel) => {
+    const el = document.getElementById(selectId);
+    if (!el) return;
+    const currentVal = el.value;
+    const existingOpts = Array.from(el.options).slice(1).map(o => o.value);
+    const isSame = existingOpts.length === values.length && values.every((v, idx) => String(v) === existingOpts[idx]);
+    if (isSame && el.options.length > 0) return;
+
+    el.innerHTML = `<option value="">${emptyLabel}</option>` +
+        values.map(v => `<option value="${escapeTecnicoHtml(v)}" ${String(v) === currentVal ? 'selected' : ''}>${escapeTecnicoHtml(v)}</option>`).join('');
+};
+
+const renderTecnicosPage = () => {
+    const tbody = document.getElementById('table-body-tecnicos-atletico');
+    if (!tbody) return;
+
+    const allStints = buildAtleticoCoachStints(state.jogos);
+
+    // Popula opções de Temporada (desc), Campeonato (asc) e Autocomplete de Técnico
+    const seasons = [...new Set(allStints.flatMap(s => s.games.map(getGameSeasonYear)).filter(y => y > 0))]
+        .sort((a, b) => b - a)
+        .map(String);
+    populateSelectPreserveValue('tec-filter-temporada', seasons, 'Todas');
+
+    const camps = [...new Set(allStints.flatMap(s => s.games.map(g => g.campeonato).filter(Boolean)))]
+        .sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    populateSelectPreserveValue('tec-filter-campeonato', camps, 'Todos');
+
+    const coachNames = [...new Set(allStints.map(s => s.nome))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    state.tecnicosAtleticoList = coachNames.map(nome => ({ nome }));
+    setupAutocomplete('tec-filter-tecnico', 'tecnicosAtleticoList', 'nome', null, () => {
+        state.tecnicosPage = 1;
+        renderTecnicosPage();
+    });
+
+    // Vincula eventos de filtro uma única vez
+    const section = document.getElementById('tecnicos-section');
+    if (section && !section.dataset.tecPageBound) {
+        ['tec-filter-temporada', 'tec-filter-campeonato', 'tec-filter-periodo-unidade'].forEach(id => {
+            document.getElementById(id)?.addEventListener('change', () => {
+                state.tecnicosPage = 1;
+                renderTecnicosPage();
+            });
+        });
+        ['tec-filter-tecnico', 'tec-filter-periodo-min', 'tec-filter-periodo-max'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) {
+                const onInput = () => {
+                    state.tecnicosPage = 1;
+                    scheduleInputRender('tecnicos-page', renderTecnicosPage);
+                };
+                el.addEventListener('input', onInput);
+                el.addEventListener('change', onInput);
+            }
+        });
+        section.dataset.tecPageBound = 'true';
+    }
+
+    const filters = {
+        temporada: document.getElementById('tec-filter-temporada')?.value || '',
+        campeonato: document.getElementById('tec-filter-campeonato')?.value || '',
+        tecnico: document.getElementById('tec-filter-tecnico')?.value || '',
+        periodoMin: document.getElementById('tec-filter-periodo-min')?.value || '',
+        periodoMax: document.getElementById('tec-filter-periodo-max')?.value || '',
+        periodoUnidade: document.getElementById('tec-filter-periodo-unidade')?.value || 'meses'
+    };
+
+    const rows = filterAndAggregateCoachStints(allStints, filters);
+
+    // Ordenação padrão: mais jogos -> maior tempo no clube -> melhor aproveitamento
+    rows.sort((a, b) => (b.jogos - a.jogos) || (b.tempoMeses - a.tempoMeses) || (b.aproveitamento - a.aproveitamento));
+    const sorted = sortInternal(rows, 'table-tecnicos-atletico');
+
+    lastRenderedTecnicosRows = new Map(sorted.map(item => [item.stintId, item]));
+
+    // Paginação 50 por página
+    const rowsPerPage = 50;
+    const totalPages = Math.ceil(sorted.length / rowsPerPage);
+    state.tecnicosPage = Math.min(Math.max(state.tecnicosPage || 1, 1), totalPages || 1);
+    const startIdx = (state.tecnicosPage - 1) * rowsPerPage;
+    const paginated = sorted.slice(startIdx, startIdx + rowsPerPage);
+
+    const pendingPhotos = new Map();
+
+    if (paginated.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="18" style="text-align:center; padding:2rem; color:var(--text-muted);">Nenhuma passagem de técnico encontrada para os filtros selecionados.</td></tr>';
+    } else {
+        tbody.innerHTML = paginated.map((t, index) => {
+            const rankPos = startIdx + index + 1;
+            const candidates = findCoachPhotoCandidates(t.nome, t.temporadaInicial, t.temporadaFinal);
+            const readyCandidate = candidates.find(c => isUsableMediaSrc(c.foto));
+            const photoUrl = readyCandidate ? readyCandidate.foto : COACH_FALLBACK_AVATAR;
+            const photoKey = `${t.key}|${t.temporadaInicial}-${t.temporadaFinal}`;
+            if (!readyCandidate && candidates.length) {
+                pendingPhotos.set(photoKey, candidates);
+            }
+            const passagemBadge = t.totalPassagens > 1
+                ? `<span class="tecnico-passagem-badge">${t.passagemNum}ª passagem</span>`
+                : '';
+
+            return `
+                <tr onclick="window.showTecnicoPassagemDetail('${escapeTecnicoHtml(t.stintId)}', this)" style="cursor:pointer;" title="Clique para ver detalhes desta passagem">
+                    <td class="tecnico-rank-cell">${rankPos}º</td>
+                    <td>
+                        <img src="${photoUrl}" class="tecnico-photo-thumb" data-tecnico-photo-key="${escapeTecnicoHtml(photoKey)}" alt="${escapeTecnicoHtml(t.nome)}" onerror="this.src='${COACH_FALLBACK_AVATAR}'">
+                    </td>
+                    <td style="text-align:left; font-weight:bold; color:var(--primary-color); white-space:nowrap;">
+                        ${escapeTecnicoHtml(t.nome)}${passagemBadge}
+                    </td>
+                    <td>${t.tempoMeses.toFixed(1)}</td>
+                    <td>${t.tempoAnos.toFixed(2)}</td>
+                    <td>${t.temporadaInicial || '-'}</td>
+                    <td>${t.temporadaFinal || '-'}</td>
+                    <td style="font-weight:bold;">${t.jogos}</td>
+                    <td><span class="win-text">${t.v}</span></td>
+                    <td><span class="draw-text">${t.e}</span></td>
+                    <td>${t.gm}</td>
+                    <td>${t.gs}</td>
+                    <td style="font-weight:bold;">${t.saldo > 0 ? '+' : ''}${t.saldo}</td>
+                    <td style="font-weight:bold;">${t.aproveitamento.toFixed(2)}%</td>
+                    <td style="color:var(--primary-color); font-weight:bold;">${t.cs}</td>
+                    <td style="color:#e67e22; font-weight:bold;">${t.cg}</td>
+                    <td>${t.mediaGM.toFixed(2)}</td>
+                    <td>${t.mediaGS.toFixed(2)}</td>
+                </tr>
+            `;
+        }).join('');
+    }
+
+    if (pendingPhotos.size && window.EstatleticoSync?.MEDIA_COLUMN?.jogadores) {
+        pendingPhotos.forEach((candidates, photoKey) => {
+            const imgs = Array.from(tbody.querySelectorAll(`img[data-tecnico-photo-key="${photoKey.replace(/"/g, '\\"')}"]`));
+            if (imgs.length) void loadFirstUsableCoachPhoto(candidates, imgs);
+        });
+    }
+
+    const paginDiv = document.getElementById('tecnicos-atletico-pagination');
+    if (paginDiv) {
+        if (totalPages > 1) {
+            paginDiv.style.display = 'flex';
+            paginDiv.innerHTML = `
+                <button class="page-btn" onclick="state.tecnicosPage=${state.tecnicosPage - 1}; renderTecnicosPage();" ${state.tecnicosPage <= 1 ? 'disabled' : ''}><i class="fas fa-chevron-left"></i></button>
+                <span style="font-weight:600; color:var(--text-main);">Página ${state.tecnicosPage} de ${totalPages} <span style="color:var(--text-muted); font-size:0.85rem;">(${sorted.length} passagens)</span></span>
+                <button class="page-btn" onclick="state.tecnicosPage=${state.tecnicosPage + 1}; renderTecnicosPage();" ${state.tecnicosPage >= totalPages ? 'disabled' : ''}><i class="fas fa-chevron-right"></i></button>
+            `;
+        } else if (sorted.length > 0) {
+            paginDiv.style.display = 'flex';
+            paginDiv.innerHTML = `<span style="color:var(--text-muted); font-size:0.85rem;">${sorted.length} ${sorted.length === 1 ? 'passagem' : 'passagens'}</span>`;
+        } else {
+            paginDiv.style.display = 'none';
+            paginDiv.innerHTML = '';
+        }
+    }
+
+    const legendEl = document.getElementById('tecnicos-atletico-legend');
+    if (legendEl) {
+        legendEl.innerHTML = renderTableLegend(['J', 'V', 'E', 'GM', 'GS', 'SG', 'Aprov', 'CS', 'CG', 'MGm', 'MGs']);
+    }
+};
+
+window.showTecnicoPassagemDetail = (stintId, row) => {
+    const detailId = `detail-passagem-${stintId.replace(/[^a-z0-9_-]/gi, '-')}`;
+    const existing = document.getElementById(detailId);
+    document.querySelectorAll('.detail-row-tecnico-passagem').forEach(r => r.remove());
+    if (existing) return;
+
+    const stint = lastRenderedTecnicosRows.get(stintId);
+    if (!stint) return;
+
+    const periodLabel = `${formatDateBR(stint.firstDateStr)} a ${formatDateBR(stint.lastDateStr)}`;
+    const passagemLabel = stint.totalPassagens > 1 ? ` (${stint.passagemNum}ª passagem)` : '';
+
+    const detailHtml = `
+        <tr class="detail-row-tecnico-passagem" id="${detailId}">
+            <td colspan="18" style="padding:1.25rem; text-align:left;">
+                <div class="tr-detail-container" style="background:var(--bg-color); border:1px solid var(--border-color); padding:1rem; border-radius:8px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:1rem;">
+                        <div>
+                            <h4 style="margin:0; color:var(--primary-color);">${escapeTecnicoHtml(stint.nome)}${passagemLabel}</h4>
+                            <p style="margin:0.25rem 0 0; font-size:0.85rem; color:var(--text-muted);">
+                                Período: <strong>${periodLabel}</strong> (${Math.round(stint.diffDays)} dias) • Derrotas: <strong class="loss-text">${stint.d}</strong>
+                            </p>
+                        </div>
+                        <button type="button" class="btn-icon" onclick="this.closest('tr').remove()"><i class="fas fa-times"></i></button>
+                    </div>
+                    <table class="stats-table" style="font-size:0.85rem;">
+                        <thead>
+                            <tr>
+                                <th style="text-align:left;">Campeonato</th>
+                                <th>J</th><th>V</th><th>E</th><th>D</th><th>GM</th><th>GS</th><th>SG</th><th>Aprov.</th>
+                                <th style="color:var(--primary-color);">CS</th>
+                                <th style="color:#e67e22;">CG</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${stint.campeonatos.sort((a, b) => b.jogos - a.jogos).map(c => `
+                                <tr>
+                                    <td style="text-align:left;"><strong>${escapeTecnicoHtml(c.nome)}</strong></td>
+                                    <td>${c.jogos}</td>
+                                    <td><span class="win-text">${c.v}</span></td>
+                                    <td><span class="draw-text">${c.e}</span></td>
+                                    <td><span class="loss-text">${c.d}</span></td>
+                                    <td>${c.gm}</td>
+                                    <td>${c.gs}</td>
+                                    <td>${c.saldo > 0 ? '+' : ''}${c.saldo}</td>
+                                    <td><strong>${c.aproveitamento}%</strong></td>
+                                    <td style="color:var(--primary-color); font-weight:bold;">${c.cs}</td>
+                                    <td style="color:#e67e22; font-weight:bold;">${c.cg}</td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            </td>
+        </tr>
+    `;
+    row.insertAdjacentHTML('afterend', detailHtml);
+};
+
+window.clearTecnicosPageFilters = () => {
+    ['tec-filter-temporada', 'tec-filter-campeonato', 'tec-filter-tecnico', 'tec-filter-periodo-min', 'tec-filter-periodo-max'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+    const unitEl = document.getElementById('tec-filter-periodo-unidade');
+    if (unitEl) unitEl.value = 'meses';
+    state.tecnicosPage = 1;
+    renderTecnicosPage();
+};
+
 let advModalPage = 1;
 const advRowsPerPage = 20;
 
@@ -9169,6 +9706,7 @@ function sortTable(event, column, type) {
     else if (tableId === 'cartoes-table') renderCartoes();
     else if (tableId === 'arbitragem-table') renderArbitragem();
     else if (tableId === 'table-tecnicos-adv') renderTecnicoStats();
+    else if (tableId === 'table-tecnicos-atletico') renderTecnicosPage();
     else if (tableId === 'table-atletico-tecnicos') renderAtleticoTecnicos(document.getElementById('stats-content-container'));
     else if (tableId === 'table-stats-fase') renderStatsPorFase(document.getElementById('stats-content-container'));
     else if (tableId === 'table-stats-coletivas' || tableId === 'table-stats-temporadas') renderStatsColetivas(document.getElementById('stats-content-container'));
@@ -9616,7 +10154,7 @@ window.addEventListener('DOMContentLoaded', async () => {
         const parts = hash.split('/');
         const page = parts[0];
         const tab  = parts[1];
-        const validPages = ['dashboard','cadastros','jogos','elenco','jogadores-page','artilheiros','cartoes','adversarios','arbitragem','equipe-arbitragem','estatisticas','comparativo','novo-jogo', 'curiosidades', 'configuracoes', 'publico-renda'];
+        const validPages = ['dashboard','cadastros','jogos','elenco','jogadores-page','artilheiros','cartoes','adversarios','tecnicos','arbitragem','equipe-arbitragem','estatisticas','comparativo','novo-jogo', 'curiosidades', 'configuracoes', 'publico-renda'];
         const validTabs  = ['adversarios','estadios','competicoes','arbitros','jogadores'];
         
         if (page && validPages.includes(page)) {

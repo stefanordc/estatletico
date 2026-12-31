@@ -7,7 +7,7 @@
     let loadedUserId = null;
     let selectedAccessUser = null;
     let accessVersion = 0;
-    const pageNames = { dashboard: 'Dashboard', cadastros: 'Cadastros', jogos: 'Jogos', elenco: 'Elenco', 'jogadores-page': 'Jogadores', artilheiros: 'Artilheiros', cartoes: 'Cartões', adversarios: 'Adversários', arbitragem: 'Arbitragem', 'equipe-arbitragem': 'Comissão de Arbitragem', estatisticas: 'Estatísticas', comparativo: 'Comparativo', 'novo-jogo': 'Novo jogo', curiosidades: 'Curiosidades', configuracoes: 'Configurações', 'publico-renda': 'Público e renda' };
+    const pageNames = { dashboard: 'Dashboard', cadastros: 'Cadastros', jogos: 'Jogos', elenco: 'Elenco', 'jogadores-page': 'Jogadores', artilheiros: 'Artilheiros', cartoes: 'Cartões', adversarios: 'Adversários', tecnicos: 'Técnicos', arbitragem: 'Arbitragem', 'equipe-arbitragem': 'Comissão de Arbitragem', estatisticas: 'Estatísticas', comparativo: 'Comparativo', 'novo-jogo': 'Novo jogo', curiosidades: 'Curiosidades', configuracoes: 'Configurações', 'publico-renda': 'Público e renda' };
     const el = id => document.getElementById(id);
     const message = (text, error = false) => {
         el('settings-message').textContent = text;

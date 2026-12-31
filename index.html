@@ -127,6 +127,10 @@
                 <i class="fas fa-shield-alt"></i>
                 <span>Adversários</span>
             </li>
+            <li class="nav-item" data-page="tecnicos">
+                <i class="fas fa-user-tie"></i>
+                <span>Técnicos</span>
+            </li>
             <li class="nav-item" data-page="publico-renda">
                 <i class="fas fa-hand-holding-usd"></i>
                 <span>Público e Renda</span>
@@ -1229,6 +1233,91 @@
                     </table>
                     <div id="adv-tec-pagination" class="pagination-controls" style="display:none;"></div>
                 </div>
+            </div>
+        </section>
+
+        <!-- Técnicos Section -->
+        <section id="tecnicos-section" class="page-section hidden">
+            <div class="page-header">
+                <div>
+                    <h2 style="margin:0;">Técnicos</h2>
+                    <p style="margin:0;">Histórico e desempenho de cada passagem dos treinadores do Atlético Mineiro</p>
+                </div>
+            </div>
+
+            <div class="filters-card" style="margin-bottom: 1.5rem;">
+                <div class="form-grid tecnicos-filter-grid">
+                    <div class="form-group">
+                        <label for="tec-filter-temporada">Temporada</label>
+                        <select id="tec-filter-temporada">
+                            <option value="">Todas</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="tec-filter-campeonato">Campeonato</label>
+                        <select id="tec-filter-campeonato">
+                            <option value="">Todos</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="tec-filter-tecnico">Técnico</label>
+                        <div class="autocomplete-container">
+                            <input type="text" id="tec-filter-tecnico" placeholder="Digite o técnico..." autocomplete="off">
+                        </div>
+                    </div>
+                    <div class="form-group tecnicos-periodo-group">
+                        <label>Período</label>
+                        <div class="tecnicos-periodo-controls">
+                            <input type="number" id="tec-filter-periodo-min" placeholder="Mín." min="0" step="0.1" aria-label="Período mínimo">
+                            <span class="tecnicos-periodo-sep">até</span>
+                            <input type="number" id="tec-filter-periodo-max" placeholder="Máx." min="0" step="0.1" aria-label="Período máximo">
+                            <select id="tec-filter-periodo-unidade" aria-label="Unidade do período">
+                                <option value="meses" selected>Meses</option>
+                                <option value="anos">Anos</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem;">
+                    <p style="font-size: 0.8rem; color: var(--text-muted); margin: 0;">
+                        <i class="fas fa-info-circle"></i> Cada passagem do técnico é contabilizada individualmente. Sequências com até 3 jogos (interinos) são desconsideradas.
+                    </p>
+                    <button type="button" class="btn-secondary" onclick="window.clearTecnicosPageFilters()" style="padding: 0.6rem 1.2rem; display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;">
+                        <i class="fas fa-eraser"></i> Limpar Filtros
+                    </button>
+                </div>
+            </div>
+
+            <div class="list-container table-responsive" id="tecnicos-table-container">
+                <table class="data-table" id="table-tecnicos-atletico" style="min-width: 1320px; text-align: center; font-size: 0.85rem;">
+                    <thead>
+                        <tr>
+                            <th>Posição</th>
+                            <th>Foto</th>
+                            <th style="text-align: left; cursor: pointer;" onclick="sortTable(event, 'nome', 'string')">Técnico <i class="fas fa-sort"></i></th>
+                            <th style="cursor: pointer;" onclick="sortTable(event, 'tempoMeses', 'number')">Meses <i class="fas fa-sort"></i></th>
+                            <th style="cursor: pointer;" onclick="sortTable(event, 'tempoAnos', 'number')">Anos <i class="fas fa-sort"></i></th>
+                            <th style="cursor: pointer;" onclick="sortTable(event, 'temporadaInicial', 'number')">Temp. Inicial <i class="fas fa-sort"></i></th>
+                            <th style="cursor: pointer;" onclick="sortTable(event, 'temporadaFinal', 'number')">Temp. Final <i class="fas fa-sort"></i></th>
+                            <th style="cursor: pointer;" onclick="sortTable(event, 'jogos', 'number')">Jogos <i class="fas fa-sort"></i></th>
+                            <th style="cursor: pointer;" onclick="sortTable(event, 'v', 'number')">Vitórias <i class="fas fa-sort"></i></th>
+                            <th style="cursor: pointer;" onclick="sortTable(event, 'e', 'number')">Empates <i class="fas fa-sort"></i></th>
+                            <th style="cursor: pointer;" onclick="sortTable(event, 'gm', 'number')" title="Gols Marcados">GM <i class="fas fa-sort"></i></th>
+                            <th style="cursor: pointer;" onclick="sortTable(event, 'gs', 'number')" title="Gols Sofridos">GS <i class="fas fa-sort"></i></th>
+                            <th style="cursor: pointer;" onclick="sortTable(event, 'saldo', 'number')" title="Saldo de Gols">SG <i class="fas fa-sort"></i></th>
+                            <th style="cursor: pointer;" onclick="sortTable(event, 'aproveitamento', 'number')" title="Aproveitamento">Aprov. <i class="fas fa-sort"></i></th>
+                            <th style="cursor: pointer; color: var(--primary-color);" onclick="sortTable(event, 'cs', 'number')" title="Clean Sheets (Jogos sem sofrer gol)">CS <i class="fas fa-sort"></i></th>
+                            <th style="cursor: pointer; color: #e67e22;" onclick="sortTable(event, 'cg', 'number')" title="Clean Goals (Jogos sem marcar gol)">CG <i class="fas fa-sort"></i></th>
+                            <th style="cursor: pointer;" onclick="sortTable(event, 'mediaGM', 'number')" title="Média de Gols Marcados">Méd. GM <i class="fas fa-sort"></i></th>
+                            <th style="cursor: pointer;" onclick="sortTable(event, 'mediaGS', 'number')" title="Média de Gols Sofridos">Méd. GS <i class="fas fa-sort"></i></th>
+                        </tr>
+                    </thead>
+                    <tbody id="table-body-tecnicos-atletico">
+                        <!-- Renderizado via JS -->
+                    </tbody>
+                </table>
+                <div id="tecnicos-atletico-pagination" class="pagination-controls" style="display:none;"></div>
+                <div id="tecnicos-atletico-legend"></div>
             </div>
         </section>
 
