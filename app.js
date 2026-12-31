@@ -9025,10 +9025,44 @@ window.renderAdversariosPage = () => {
 // PÁGINA DEDICADA: TÉCNICOS DO ATLÉTICO (PASSAGENS INDIVIDUAIS)
 // ============================================================
 const COACH_FALLBACK_AVATAR = 'https://www.gravatar.com/avatar/00000000000000000000000000000000?d=mp&f=y';
-const DAYS_PER_YEAR = 365.25;
-const DAYS_PER_MONTH = DAYS_PER_YEAR / 12;
 const INTERIM_MAX_GAMES = 3;
 const SUSPENSION_BRIDGE_MAX_DAYS = 60;
+
+const calculateCoachTenure = (firstDateStr, lastDateStr) => {
+    const firstMs = parseGameDateUTC(firstDateStr);
+    const lastMs = parseGameDateUTC(lastDateStr);
+    if (firstMs === null || lastMs === null || lastMs <= firstMs) {
+        return { diffDays: 0, tempoMeses: 0, tempoAnos: 0, tempoAnosLabel: '0a0m' };
+    }
+
+    const diffDays = (lastMs - firstMs) / 86400000;
+    const start = new Date(firstMs);
+    const end = new Date(lastMs);
+    const y1 = start.getUTCFullYear();
+    const m1 = start.getUTCMonth();
+    const d1 = start.getUTCDate();
+    const y2 = end.getUTCFullYear();
+    const m2 = end.getUTCMonth();
+    const d2 = end.getUTCDate();
+
+    let wholeMonths = (y2 - y1) * 12 + (m2 - m1);
+    let remainingDays = d2 - d1;
+
+    if (remainingDays < 0) {
+        wholeMonths -= 1;
+        const prevMonthLastDay = new Date(Date.UTC(y2, m2, 0)).getUTCDate();
+        const clampedStartDay = Math.min(d1, prevMonthLastDay);
+        remainingDays = (prevMonthLastDay - clampedStartDay) + d2;
+    }
+
+    const tempoMeses = Math.max(0, wholeMonths + (remainingDays >= 15 ? 1 : 0));
+    const anosInt = Math.floor(tempoMeses / 12);
+    const mesesRest = tempoMeses % 12;
+    const tempoAnos = tempoMeses / 12;
+    const tempoAnosLabel = `${anosInt}a${mesesRest}m`;
+
+    return { diffDays, tempoMeses, tempoAnos, tempoAnosLabel };
+};
 
 const escapeTecnicoHtml = (value) => String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -9184,11 +9218,9 @@ const buildAtleticoCoachStints = (jogos) => {
         const datedItems = stint.items.filter(i => i.dateMs !== null);
         const firstDated = datedItems[0] || null;
         const lastDated = datedItems[datedItems.length - 1] || null;
-        const diffDays = (firstDated && lastDated)
-            ? Math.max(0, (lastDated.dateMs - firstDated.dateMs) / 86400000)
-            : 0;
-        const tempoAnos = diffDays / DAYS_PER_YEAR;
-        const tempoMeses = diffDays / DAYS_PER_MONTH;
+        const firstDateStr = firstDated?.game?.data || '';
+        const lastDateStr = lastDated?.game?.data || '';
+        const { diffDays, tempoMeses, tempoAnos, tempoAnosLabel } = calculateCoachTenure(firstDateStr, lastDateStr);
 
         const seasons = stint.items.map(i => i.season).filter(y => y > 0);
         const temporadaInicial = seasons.length ? Math.min(...seasons) : 0;
@@ -9200,11 +9232,12 @@ const buildAtleticoCoachStints = (jogos) => {
             nome: stint.nome,
             passagemNum,
             totalPassagens,
-            firstDateStr: firstDated?.game?.data || '',
-            lastDateStr: lastDated?.game?.data || '',
+            firstDateStr,
+            lastDateStr,
             diffDays,
             tempoMeses,
             tempoAnos,
+            tempoAnosLabel,
             temporadaInicial,
             temporadaFinal,
             games: stint.items.map(i => i.game)
@@ -9231,8 +9264,8 @@ const filterAndAggregateCoachStints = (stints, filters = {}) => {
         if (fTecnico && !normalizeString(stint.nome).includes(fTecnico)) return;
 
         const displayedDuration = fUnidade === 'anos'
-            ? Number(stint.tempoAnos.toFixed(2))
-            : Number(stint.tempoMeses.toFixed(1));
+            ? stint.tempoAnos
+            : stint.tempoMeses;
         if (minVal !== null && !isNaN(minVal) && displayedDuration < minVal) return;
         if (maxVal !== null && !isNaN(maxVal) && displayedDuration > maxVal) return;
 
@@ -9416,8 +9449,8 @@ const renderTecnicosPage = () => {
                     <td style="text-align:left; font-weight:bold; color:var(--primary-color); white-space:nowrap;">
                         ${escapeTecnicoHtml(t.nome)}${passagemBadge}
                     </td>
-                    <td>${t.tempoMeses.toFixed(1)}</td>
-                    <td>${t.tempoAnos.toFixed(2)}</td>
+                    <td>${t.tempoMeses}</td>
+                    <td>${t.tempoAnosLabel}</td>
                     <td>${t.temporadaInicial || '-'}</td>
                     <td>${t.temporadaFinal || '-'}</td>
                     <td style="font-weight:bold;">${t.jogos}</td>

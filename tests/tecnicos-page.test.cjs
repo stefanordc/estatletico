@@ -197,9 +197,35 @@ test('página Técnicos separa passagens individuais, descarta interinos (<= 3 j
         ${isAtleticoBlock}
         ${sortBlock}
         ${tecnicosBlock}
-        window.__api = { buildAtleticoCoachStints, filterAndAggregateCoachStints, renderTecnicosPage, clearTecnicosPageFilters: window.clearTecnicosPageFilters };
+        window.__api = { calculateCoachTenure, buildAtleticoCoachStints, filterAndAggregateCoachStints, renderTecnicosPage, clearTecnicosPageFilters: window.clearTecnicosPageFilters };
     `);
     dom.window.__photoPromise = cucaPhotoPromise;
+
+    // Verifica arredondamento de meses (>= 15 dias sobe, < 15 dias desce) e formato XaYm
+    assert.deepEqual(
+        { m: dom.window.__api.calculateCoachTenure('2021-01-01', '2021-01-15').tempoMeses, a: dom.window.__api.calculateCoachTenure('2021-01-01', '2021-01-15').tempoAnosLabel },
+        { m: 0, a: '0a0m' }
+    );
+    assert.deepEqual(
+        { m: dom.window.__api.calculateCoachTenure('2021-01-01', '2021-01-16').tempoMeses, a: dom.window.__api.calculateCoachTenure('2021-01-01', '2021-01-16').tempoAnosLabel },
+        { m: 1, a: '0a1m' }
+    );
+    assert.deepEqual(
+        { m: dom.window.__api.calculateCoachTenure('2021-03-01', '2022-06-10').tempoMeses, a: dom.window.__api.calculateCoachTenure('2021-03-01', '2022-06-10').tempoAnosLabel },
+        { m: 15, a: '1a3m' }
+    );
+    assert.deepEqual(
+        { m: dom.window.__api.calculateCoachTenure('2021-03-01', '2022-06-16').tempoMeses, a: dom.window.__api.calculateCoachTenure('2021-03-01', '2022-06-16').tempoAnosLabel },
+        { m: 16, a: '1a4m' }
+    );
+    assert.deepEqual(
+        { m: dom.window.__api.calculateCoachTenure('2021-03-20', '2021-05-05').tempoMeses, a: dom.window.__api.calculateCoachTenure('2021-03-20', '2021-05-05').tempoAnosLabel },
+        { m: 2, a: '0a2m' }
+    );
+    assert.deepEqual(
+        { m: dom.window.__api.calculateCoachTenure('2021-03-20', '2021-05-04').tempoMeses, a: dom.window.__api.calculateCoachTenure('2021-03-20', '2021-05-04').tempoAnosLabel },
+        { m: 1, a: '0a1m' }
+    );
 
     const stints = dom.window.__api.buildAtleticoCoachStints(allJogos);
     // Interinos (Éder Aleixo 1 jogo, Lucas Gonçalves 3 jogos e 2 jogos) devem ser ignorados!
@@ -208,12 +234,12 @@ test('página Técnicos separa passagens individuais, descarta interinos (<= 3 j
     assert.equal(stints[0].games.length, 8, '1ª passagem do Cuca une jogos antes/depois da suspensão de 1 jogo');
     assert.equal(stints[0].temporadaInicial, 2012);
     assert.equal(stints[0].temporadaFinal, 2013);
-    assert.equal(stints[0].tempoMeses.toFixed(1), '12.0');
-    assert.equal(stints[0].tempoAnos.toFixed(2), '1.00');
+    assert.equal(stints[0].tempoMeses, 12);
+    assert.equal(stints[0].tempoAnosLabel, '1a0m');
     assert.equal(stints[2].temporadaInicial, 2021);
     assert.equal(stints[2].temporadaFinal, 2021);
-    assert.equal(stints[2].tempoMeses.toFixed(1), '6.0');
-    assert.equal(stints[2].tempoAnos.toFixed(2), '0.50');
+    assert.equal(stints[2].tempoMeses, 6);
+    assert.equal(stints[2].tempoAnosLabel, '0a6m');
 
     // Renderiza a página completa
     dom.window.__api.renderTecnicosPage();
@@ -223,8 +249,8 @@ test('página Técnicos separa passagens individuais, descarta interinos (<= 3 j
     // 1º lugar (8 jogos): Cuca 1ª passagem
     assert.equal(rows[0].cells[0].textContent.trim(), '1º');
     assert.match(rows[0].cells[2].textContent.trim(), /Cuca.*1ª passagem/);
-    assert.equal(rows[0].cells[3].textContent.trim(), '12.0');
-    assert.equal(rows[0].cells[4].textContent.trim(), '1.00');
+    assert.equal(rows[0].cells[3].textContent.trim(), '12');
+    assert.equal(rows[0].cells[4].textContent.trim(), '1a0m');
     assert.equal(rows[0].cells[5].textContent.trim(), '2012');
     assert.equal(rows[0].cells[6].textContent.trim(), '2013');
     assert.equal(rows[0].cells[7].textContent.trim(), '8');
