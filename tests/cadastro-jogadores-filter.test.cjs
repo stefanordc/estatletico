@@ -277,3 +277,71 @@ test('encontra técnicos cadastrados na listagem por múltiplos termos entre cam
     const tele = h.getFilteredCadastroRows('jogadores', 'Tele Santana', { temporada: '', posicao: '' });
     assert.deepEqual(Array.from(tele.map(j => j.id)), [21]);
 });
+
+test('renderTableRows usa placeholder SVG limpo (sem via.placeholder.com) e hydrateCadastroMediaImages atualiza a foto assim que requestMedia resolve', async () => {
+    const helperBlock = sliceBetween('const CADASTRO_JOGADORES_POSICOES = ', '// ELENCO FUNCTIONS');
+    let resolvePhoto;
+    const photoPromise = new Promise(r => { resolvePhoto = r; });
+
+    const imgEl = {
+        src: '',
+        isConnected: true,
+        dataset: { mediaTable: 'jogadores', mediaId: '999', mediaPending: 'true' },
+        removeAttribute(name) {
+            if (name === 'data-media-pending') delete this.dataset.mediaPending;
+        }
+    };
+    const fakeTbody = {
+        querySelectorAll: (sel) => sel === 'img[data-media-pending="true"]' ? [imgEl] : []
+    };
+
+    const rowWithLazyGetter = {
+        id: 999,
+        nome_completo: 'Antonio Ricardo Mohamed Matijevich',
+        nome_guerra: 'Antônio Mohamed',
+        posicao: 'Técnico',
+        temporada: '2022',
+        nascimento: '1970-04-02'
+    };
+    let getterCalled = 0;
+    Object.defineProperty(rowWithLazyGetter, 'foto', {
+        configurable: true,
+        enumerable: false,
+        get() { getterCalled++; return 'https://via.placeholder.com/150'; }
+    });
+
+    const context = {
+        state: {
+            jogadores: [rowWithLazyGetter],
+            cadastroJogadoresFilters: { search: '', temporada: '', posicao: '' }
+        },
+        window: {
+            EstatleticoSync: {
+                MEDIA_COLUMN: { jogadores: 'foto' },
+                mediaKey: (t, id) => `${t}:${id}`
+            }
+        },
+        mediaValues: new Map(),
+        isAdmin: () => true,
+        calculateAgeAtEndOfYear: () => 52,
+        requestMedia: (table, id) => {
+            if (table === 'jogadores' && String(id) === '999') return photoPromise;
+            return Promise.resolve('');
+        }
+    };
+
+    vm.runInNewContext(`${helperBlock}\nglobalThis.exports = { renderTableRows, hydrateCadastroMediaImages };`, context);
+
+    const html = context.exports.renderTableRows('jogadores', 'moham', { temporada: '', posicao: 'Técnico' });
+    assert.equal(getterCalled, 0, 'Não deve disparar getter síncrono para todas as linhas durante a montagem do HTML');
+    assert.doesNotMatch(html, /via\.placeholder\.com/);
+    assert.match(html, /data-media-table="jogadores" data-media-id="999" data-media-pending="true"/);
+
+    context.exports.hydrateCadastroMediaImages(fakeTbody);
+    resolvePhoto('data:image/jpeg;base64,MOHAMEDPHOTO');
+    await photoPromise;
+    await new Promise(r => setTimeout(r, 0));
+
+    assert.equal(imgEl.src, 'data:image/jpeg;base64,MOHAMEDPHOTO');
+    assert.equal(imgEl.dataset.mediaPending, undefined);
+});

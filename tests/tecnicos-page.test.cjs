@@ -203,7 +203,7 @@ test('página Técnicos separa passagens individuais, descarta interinos (<= 3 j
         ${isAtleticoBlock}
         ${sortBlock}
         ${tecnicosBlock}
-        window.__api = { calculateCoachTenure, buildAtleticoCoachStints, filterAndAggregateCoachStints, renderTecnicosPage, clearTecnicosPageFilters: window.clearTecnicosPageFilters };
+        window.__api = { state, findCoachPhotoCandidates, calculateCoachTenure, buildAtleticoCoachStints, filterAndAggregateCoachStints, renderTecnicosPage, clearTecnicosPageFilters: window.clearTecnicosPageFilters };
     `);
     dom.window.__photoPromise = cucaPhotoPromise;
 
@@ -370,6 +370,20 @@ test('página Técnicos separa passagens individuais, descarta interinos (<= 3 j
     assert.equal(doc.getElementById('tec-filter-temporada-min').value, '');
     assert.equal(doc.getElementById('tec-filter-temporada-max').value, '');
     assert.equal(doc.getElementById('tec-filter-campeonato').value, '');
+
+    // Verifica que "Turco Mohamed" nos jogos encontra a foto cadastrada como "Antônio Mohamed" (Técnico 2022)
+    dom.window.__api.state.jogadores.push({
+        id: 777,
+        id_jogador: 777,
+        nome_completo: 'Antonio Ricardo Mohamed Matijevich',
+        nome_guerra: 'Antônio Mohamed',
+        posicao: 'Técnico',
+        temporada: '2022',
+        foto: 'data:image/png;base64,MOHAMEDPHOTO'
+    });
+    const turcoCandidates = dom.window.__api.findCoachPhotoCandidates('Turco Mohamed', 2022, 2022);
+    assert.equal(turcoCandidates.length, 1);
+    assert.equal(turcoCandidates[0].id, 777);
 
     dom.window.close();
 });

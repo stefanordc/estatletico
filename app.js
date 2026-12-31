@@ -1059,6 +1059,7 @@ const renderAdversarios = () => {
         saveData('adversarios', [item]); renderTab('adversarios');
     });
     handleSearch('adversarios');
+    hydrateCadastroMediaImages(document.getElementById('table-body-adversarios'));
 };
 
 const renderEstadios = () => {
@@ -1095,6 +1096,7 @@ const renderEstadios = () => {
         saveData('estadios', [item]); renderTab('estadios');
     });
     handleSearch('estadios');
+    hydrateCadastroMediaImages(document.getElementById('table-body-estadios'));
 };
 
 const renderCompeticoes = () => {
@@ -1174,6 +1176,7 @@ const renderArbitros = () => {
         }
     });
     handleSearch('arbitros');
+    hydrateCadastroMediaImages(document.getElementById('table-body-arbitros'));
 };
 
 const CADASTRO_JOGADORES_POSICOES = [
@@ -1296,11 +1299,140 @@ const refreshCadastroJogadoresFilterOptions = () => {
     }
 };
 
+const CADASTRO_AVATAR_PLACEHOLDER = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%232a2d34'/%3E%3Ccircle cx='32' cy='24' r='12' fill='%236c757d'/%3E%3Cpath d='M12 58c2-11 10-18 20-18s18 7 20 18' fill='%236c757d'/%3E%3C/svg%3E";
+const CADASTRO_CLUB_PLACEHOLDER = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%232a2d34'/%3E%3Cpath d='M32 10l18 6v14c0 12-7.5 21-18 25-10.5-4-18-13-18-25V16l18-6z' fill='%236c757d'/%3E%3C/svg%3E";
+
+const isCadastroMediaUsable = (src) => {
+    if (!src) return false;
+    const value = String(src).trim();
+    return Boolean(value) && !value.includes('via.placeholder.com');
+};
+
+const getCadastroMediaFallback = (tab) => tab === 'adversarios'
+    ? CADASTRO_CLUB_PLACEHOLDER
+    : CADASTRO_AVATAR_PLACEHOLDER;
+
+const peekCadastroMedia = (tab, item) => {
+    const col = tab === 'adversarios' ? 'escudo' : 'foto';
+    if (!item) return '';
+    const syncTools = typeof window !== 'undefined' ? window.EstatleticoSync : null;
+    if (syncTools?.mediaKey && typeof mediaValues !== 'undefined' && item.id != null) {
+        const key = syncTools.mediaKey(tab, item.id);
+        if (mediaValues.has(key)) return mediaValues.get(key) || '';
+    }
+    const desc = Object.getOwnPropertyDescriptor(item, col);
+    if (desc && !desc.get && desc.value !== undefined) return desc.value || '';
+    return '';
+};
+
+const renderCadastroMediaImg = (tab, item, cssClass) => {
+    const fallback = getCadastroMediaFallback(tab);
+    const cached = peekCadastroMedia(tab, item);
+    const usable = isCadastroMediaUsable(cached);
+    const src = usable ? cached : fallback;
+    const pendingAttr = !usable && item?.id != null ? ' data-media-pending="true"' : '';
+    const idAttr = item?.id != null ? ` data-media-table="${tab}" data-media-id="${item.id}"` : '';
+    return `<img src="${src}" class="${cssClass}"${idAttr}${pendingAttr} loading="lazy" onerror="this.src='${fallback}'">`;
+};
+
+let cadastroMediaObserver = null;
+const cadastroMediaQueue = [];
+let cadastroMediaInFlight = 0;
+const CADASTRO_MEDIA_CONCURRENCY = 6;
+
+const loadCadastroMediaForElement = async (img) => {
+    if (!img || !img.isConnected) return;
+    if (typeof requestMedia !== 'function') return;
+    const table = img.dataset?.mediaTable;
+    const rawId = img.dataset?.mediaId;
+    if (!table || !rawId) return;
+
+    const syncTools = typeof window !== 'undefined' ? window.EstatleticoSync : null;
+    if (!syncTools?.MEDIA_COLUMN?.[table]) return;
+
+    const tryIds = [rawId];
+    if (table === 'jogadores' && Array.isArray(state?.jogadores)) {
+        const row = state.jogadores.find(j => String(j.id) === String(rawId));
+        if (row) {
+            const normFull = normalizeCadastroText(row.nome_completo);
+            state.jogadores.forEach(other => {
+                if (String(other.id) === String(rawId)) return;
+                const sameGlobal = row.id_jogador && other.id_jogador && String(other.id_jogador) === String(row.id_jogador);
+                const sameName = normFull && normalizeCadastroText(other.nome_completo) === normFull;
+                if (sameGlobal || sameName) tryIds.push(other.id);
+            });
+        }
+    }
+
+    for (const candidateId of tryIds) {
+        if (!img.isConnected) return;
+        try {
+            const loaded = await requestMedia(table, candidateId);
+            if (isCadastroMediaUsable(loaded)) {
+                if (img.isConnected) {
+                    img.src = loaded;
+                    img.removeAttribute('data-media-pending');
+                }
+                return;
+            }
+        } catch (_) {
+            // Tenta próximo candidato se disponível
+        }
+    }
+    if (img.isConnected) img.removeAttribute('data-media-pending');
+};
+
+const pumpCadastroMediaQueue = () => {
+    while (cadastroMediaInFlight < CADASTRO_MEDIA_CONCURRENCY && cadastroMediaQueue.length > 0) {
+        const img = cadastroMediaQueue.shift();
+        if (!img || !img.isConnected || img.dataset?.mediaPending !== 'true') continue;
+        cadastroMediaInFlight++;
+        void loadCadastroMediaForElement(img).finally(() => {
+            cadastroMediaInFlight = Math.max(0, cadastroMediaInFlight - 1);
+            pumpCadastroMediaQueue();
+        });
+    }
+};
+
+const enqueueCadastroMediaImg = (img) => {
+    if (!img || !img.isConnected || img.dataset?.mediaQueued === 'true') return;
+    img.dataset.mediaQueued = 'true';
+    cadastroMediaQueue.push(img);
+    pumpCadastroMediaQueue();
+};
+
+const hydrateCadastroMediaImages = (container) => {
+    if (!container || typeof container.querySelectorAll !== 'function') return;
+    if (typeof requestMedia !== 'function') return;
+    const pendingImgs = Array.from(container.querySelectorAll('img[data-media-pending="true"]'));
+    if (!pendingImgs.length) return;
+
+    if (pendingImgs.length <= 30 || typeof IntersectionObserver === 'undefined') {
+        pendingImgs.forEach(enqueueCadastroMediaImg);
+        return;
+    }
+
+    if (!cadastroMediaObserver) {
+        cadastroMediaObserver = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (!entry.isIntersecting) return;
+                const img = entry.target;
+                cadastroMediaObserver.unobserve(img);
+                enqueueCadastroMediaImg(img);
+            });
+        }, { rootMargin: '250px 0px' });
+    }
+    pendingImgs.forEach(img => cadastroMediaObserver.observe(img));
+};
+
 const updateCadastroJogadoresList = () => {
     const filters = state.cadastroJogadoresFilters || { search: '', temporada: '', posicao: '' };
     const filtered = getFilteredCadastroRows('jogadores', filters.search, filters);
     const tbody = document.getElementById('table-body-jogadores');
-    if (tbody) tbody.innerHTML = renderTableRows('jogadores', filters.search, filters, filtered);
+    if (tbody) {
+        tbody.innerHTML = renderTableRows('jogadores', filters.search, filters, filtered);
+        hydrateCadastroMediaImages(tbody);
+    }
     const countEl = document.getElementById('cadastros-jogadores-count');
     if (countEl) {
         countEl.textContent = formatCadastroJogadoresCount(
@@ -1430,6 +1562,7 @@ const renderJogadores = () => {
         updateCadastroJogadoresList();
     });
     handleSearch('jogadores');
+    hydrateCadastroMediaImages(document.getElementById('table-body-jogadores'));
 };
 
 const renderTableRows = (tab, filter, extraFilters = null, preFilteredRows = null) => {
@@ -1437,13 +1570,13 @@ const renderTableRows = (tab, filter, extraFilters = null, preFilteredRows = nul
     if (filtered.length === 0) return '<tr><td colspan="10" style="text-align:center;">Nenhum registro</td></tr>';
     return filtered.map(item => {
         let cells = '';
-        if (tab === 'adversarios') cells = `<td><img src="${item.escudo}" class="shield-img"></td><td>${item.clube}</td><td>${item.estado}</td><td>${item.pais}</td>`;
-        if (tab === 'estadios') cells = `<td><img src="${item.foto}" class="photo-preview"></td><td>${item.nome}</td><td>${item.estado}</td><td>${item.mandante || '-'}</td>`;
+        if (tab === 'adversarios') cells = `<td>${renderCadastroMediaImg('adversarios', item, 'shield-img')}</td><td>${item.clube}</td><td>${item.estado}</td><td>${item.pais}</td>`;
+        if (tab === 'estadios') cells = `<td>${renderCadastroMediaImg('estadios', item, 'photo-preview')}</td><td>${item.nome}</td><td>${item.estado}</td><td>${item.mandante || '-'}</td>`;
         if (tab === 'competicoes') cells = `<td>${item.campeonato}</td><td>${item.tipo}</td>`;
-        if (tab === 'arbitros') cells = `<td><img src="${item.foto}" class="photo-preview"></td><td>${item.nome}</td><td>${item.federacao}</td>`;
+        if (tab === 'arbitros') cells = `<td>${renderCadastroMediaImg('arbitros', item, 'photo-preview')}</td><td>${item.nome}</td><td>${item.federacao}</td>`;
         if (tab === 'jogadores') {
             const ageYear = parseInt(item.temporada) || new Date().getFullYear();
-            cells = `<td><img src="${item.foto}" class="photo-preview"></td><td>${item.nome_guerra || item.nome_completo || '-'}</td><td>${item.posicao || '-'}</td><td>${item.temporada || '-'}</td><td>${calculateAgeAtEndOfYear(item.nascimento, ageYear)}</td>`;
+            cells = `<td>${renderCadastroMediaImg('jogadores', item, 'photo-preview')}</td><td>${item.nome_guerra || item.nome_completo || '-'}</td><td>${item.posicao || '-'}</td><td>${item.temporada || '-'}</td><td>${calculateAgeAtEndOfYear(item.nascimento, ageYear)}</td>`;
         }
         const actions = isAdmin()
             ? `<button class="action-btn" onclick="prepareEdit('${tab}', ${item.id})"><i class="fas fa-edit"></i></button><button class="action-btn" onclick="deleteItem('${tab}', ${item.id})"><i class="fas fa-trash-alt delete"></i></button>`
@@ -1846,7 +1979,7 @@ const renderArtilheiros = () => {
                 ${sortedData.length === 0 ? '<tr><td colspan="5" style="text-align:center;">Nenhum artilheiro encontrado.</td></tr>' : 
                     sortedData.map(a => `
                         <tr onclick="showArtilheiroDetail('${a.idJogador}', event)" style="cursor:pointer;" title="Clique para ver detalhes">
-                            <td><img src="${a.player?.foto || 'https://via.placeholder.com/100'}" class="mini-foto" style="width:30px; height:30px; border-radius:50%; object-fit:cover;"></td>
+                            <td><img src="${isCadastroMediaUsable(a.player?.foto) ? a.player.foto : CADASTRO_AVATAR_PLACEHOLDER}"${a.player?.id != null ? ` data-media-table="jogadores" data-media-id="${a.player.id}"` : ''} class="mini-foto" style="width:30px; height:30px; border-radius:50%; object-fit:cover;" onerror="this.src='${CADASTRO_AVATAR_PLACEHOLDER}'"></td>
                             <td style="font-weight:bold;">${a.nome}</td>
                             <td>${a.games}</td>
                             <td style="color:var(--primary-color); font-weight:bold;">${a.goals}</td>
@@ -2367,7 +2500,7 @@ const renderCartoes = () => {
     tbody.innerHTML = sortedData.length === 0 ? '<tr><td colspan="5" style="text-align:center;">Nenhum registro de cartão encontrado.</td></tr>' : 
         sortedData.map((c, idx) => `
             <tr onclick="toggleCartoesDetail('${c.idJogador || ''}', '${c.nome.replace(/'/g, "\\'")}', this)" style="cursor:pointer;" title="Clique para ver detalhes" data-player-id="${c.idJogador || ''}">
-                <td><img src="${c.player?.foto || 'https://via.placeholder.com/100'}" class="mini-foto" style="width:30px; height:30px; border-radius:50%; object-fit:cover;"></td>
+                <td><img src="${isCadastroMediaUsable(c.player?.foto) ? c.player.foto : CADASTRO_AVATAR_PLACEHOLDER}"${c.player?.id != null ? ` data-media-table="jogadores" data-media-id="${c.player.id}"` : ''} class="mini-foto" style="width:30px; height:30px; border-radius:50%; object-fit:cover;" onerror="this.src='${CADASTRO_AVATAR_PLACEHOLDER}'"></td>
                 <td style="font-weight:bold;">${c.nome}</td>
                 <td style="color:#f39c12; font-weight:bold;">${c.yellow}</td>
                 <td style="color:#e74c3c; font-weight:bold;">${c.red}</td>
@@ -7360,8 +7493,13 @@ const prepareEdit = async (tab, id) => {
     // Preenche a imagem manualmente pois foto/escudo são inputs ocultos.
     const imageField = tab === 'adversarios' ? 'escudo' : 'foto';
     const imageInput = form.querySelector(`[name="${imageField}"]`);
-    const pasteAreaId = tab === 'adversarios' ? 'paste-area-adversario' : 'paste-area-jogador';
-    const pasteArea = document.getElementById(pasteAreaId);
+    const pasteAreaMap = {
+        adversarios: 'paste-area-adversario',
+        estadios: 'paste-area-estadio',
+        arbitros: 'paste-area-arbitro',
+        jogadores: 'paste-area-jogador'
+    };
+    const pasteArea = document.getElementById(pasteAreaMap[tab] || 'paste-area-jogador');
     const image = item[imageField];
     if (imageInput && image && !image.includes('via.placeholder.com')) {
         imageInput.value = image;
@@ -7384,7 +7522,10 @@ const handleSearch = (tab) => {
         }
         scheduleInputRender(`cadastro-search-${tab}`, () => {
             const tbody = document.getElementById(`table-body-${tab}`);
-            if (tbody) tbody.innerHTML = renderTableRows(tab, query);
+            if (tbody) {
+                tbody.innerHTML = renderTableRows(tab, query);
+                hydrateCadastroMediaImages(tbody);
+            }
         });
     });
 };
@@ -8189,7 +8330,11 @@ const renderDashboard = () => {
         sorted.forEach((item, index) => {
             const player = item.player || (item.idJogador ? getPlayerByGlobalId(item.idJogador) : null)
                 || state.jogadores.find(p => p.nome_guerra === item.nome);
-            const photo = player?.foto ? `<img src="${player.foto}" style="width: 30px; height: 30px; border-radius: 50%; object-fit: cover;">` : `<div style="width:30px;height:30px;border-radius:50%;background:#eee;display:flex;align-items:center;justify-content:center;font-size:0.7rem;"><i class="fas fa-user"></i></div>`;
+            const rawFoto = player?.foto || '';
+            const photoSrc = isCadastroMediaUsable(rawFoto) ? rawFoto : CADASTRO_AVATAR_PLACEHOLDER;
+            const photo = player
+                ? `<img src="${photoSrc}"${player.id != null ? ` data-media-table="jogadores" data-media-id="${player.id}"` : ''} style="width: 30px; height: 30px; border-radius: 50%; object-fit: cover;" onerror="this.src='${CADASTRO_AVATAR_PLACEHOLDER}'">`
+                : `<div style="width:30px;height:30px;border-radius:50%;background:#eee;display:flex;align-items:center;justify-content:center;font-size:0.7rem;"><i class="fas fa-user"></i></div>`;
             htmlBuffer += `
                 <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.9rem;">
                     <div style="display: flex; align-items: center; gap: 0.8rem;">
@@ -8463,14 +8608,15 @@ const renderPublicoRenda = (tabId = 'hist-temporada') => {
 
         Object.values(estStats).forEach(s => {
             const estObj = state.estadios.find(e => e.nome === s.nome);
-            const foto = estObj?.foto ? estObj.foto : 'https://via.placeholder.com/400x200?text=Estádio';
+            const rawEstFoto = estObj?.foto || '';
+            const foto = isCadastroMediaUsable(rawEstFoto) ? rawEstFoto : CADASTRO_AVATAR_PLACEHOLDER;
             const aprov = (s.jogos > 0 ? ((s.v * 3 + s.e) / (s.jogos * 3)) * 100 : 0);
 
             const card = document.createElement('div');
             card.className = 'card';
             card.style.cssText = 'padding:0; overflow:hidden; cursor:pointer;';
             card.innerHTML = `
-                <img src="${foto}" style="width:100%; height:180px; object-fit:cover;">
+                <img src="${foto}"${estObj?.id != null ? ` data-media-table="estadios" data-media-id="${estObj.id}"` : ''} style="width:100%; height:180px; object-fit:cover;" onerror="this.src='${CADASTRO_AVATAR_PLACEHOLDER}'">
                 <div style="padding:1.5rem;">
                     <h3 style="margin-bottom:1rem; border-bottom:2px solid var(--primary-color); display:inline-block;">${s.nome}</h3>
                     <div style="display:grid; grid-template-columns: 1fr 1fr; gap:0.5rem; font-size:0.85rem;">
@@ -8756,10 +8902,11 @@ const renderClubeStats = () => {
         if (!advStats[advName]) {
             const advObj = state.adversarios.find(a => a.clube === advName);
             advStats[advName] = {
+                id: advObj?.id ?? null,
                 nome: advName,
                 estado: advObj?.estado || '-',
                 pais: advObj?.pais || '-',
-                escudo: advObj?.escudo || 'https://via.placeholder.com/45',
+                escudo: isCadastroMediaUsable(advObj?.escudo) ? advObj.escudo : CADASTRO_CLUB_PLACEHOLDER,
                 jogos: 0, v: 0, e: 0, d: 0, gm: 0, gs: 0, pts: 0,
                 pTotal: 0, jP: 0, rTotal: 0, jR: 0, cs: 0, cg: 0
             };
@@ -8802,7 +8949,7 @@ const renderClubeStats = () => {
         return `
             <div class="adversario-stat-card" onclick="renderAdversarioPRModal('${s.nome.replace(/'/g, "\\'")}')">
                 <div class="adversario-header">
-                    <img src="${s.escudo}" alt="${s.nome}">
+                    <img src="${s.escudo}"${s.id != null ? ` data-media-table="adversarios" data-media-id="${s.id}"` : ''} alt="${s.nome}" onerror="this.src='${CADASTRO_CLUB_PLACEHOLDER}'">
                     <div>
                         <h3>${s.nome}</h3>
                         <div style="font-size:0.75rem; color:var(--text-muted);">${s.estado} | ${s.pais}</div>
@@ -9136,18 +9283,55 @@ const getValidAtleticoCoachName = (rawName) => {
 const findCoachPhotoCandidates = (coachName, temporadaInicial = null, temporadaFinal = null) => {
     const targetKey = normalizeString(coachName);
     if (!targetKey || !Array.isArray(state.jogadores)) return [];
+    const tokenize = (text) => normalizeString(text).replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+
     let matches = state.jogadores.filter(p => normalizeString(p?.nome_guerra) === targetKey);
     if (!matches.length) {
-        const tokenize = (text) => normalizeString(text).replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
         const targetTokens = tokenize(coachName);
         if (targetTokens.length) {
             matches = state.jogadores.filter(p => {
-                const fullText = normalizeString(`${p?.nome_guerra || ''} ${p?.nome_completo || ''}`).replace(/[^a-z0-9\s]/g, ' ');
+                const fullText = normalizeString(`${p?.nome_guerra || ''} ${p?.nome_completo || ''} ${p?.observacao || ''}`).replace(/[^a-z0-9\s]/g, ' ');
                 return targetTokens.every(token => fullText.includes(token));
             });
         }
     }
+    if (!matches.length) {
+        // Fallback para apelido x nome real (ex.: "Turco Mohamed" no jogo x "Antônio Mohamed" no cadastro)
+        const distinctiveTokens = tokenize(coachName).filter(t => t.length >= 4);
+        const coachPool = state.jogadores.filter(p => normalizeString(p?.posicao) === 'tecnico');
+        for (const token of distinctiveTokens) {
+            const byToken = coachPool.filter(p => {
+                const fullText = normalizeString(`${p?.nome_guerra || ''} ${p?.nome_completo || ''} ${p?.observacao || ''}`).replace(/[^a-z0-9\s]/g, ' ');
+                return fullText.split(/\s+/).includes(token);
+            });
+            if (!byToken.length) continue;
+            const inRange = (temporadaInicial && temporadaFinal)
+                ? byToken.filter(p => {
+                    const y = parseInt(p.temporada, 10) || 0;
+                    return y >= temporadaInicial && y <= temporadaFinal;
+                })
+                : [];
+            const narrowed = inRange.length ? inRange : byToken;
+            const uniqueIdentities = new Set(narrowed.map(p => p.id_jogador ? `g:${p.id_jogador}` : `n:${normalizeString(p.nome_guerra || p.nome_completo)}`));
+            if (uniqueIdentities.size === 1) {
+                matches = byToken;
+                break;
+            }
+        }
+    }
     if (!matches.length) return [];
+
+    // Inclui registros irmãos do mesmo id_jogador caso a foto tenha sido salva em outra temporada
+    const globalIds = new Set(matches.map(p => p.id_jogador).filter(Boolean).map(String));
+    if (globalIds.size) {
+        const seenIds = new Set(matches.map(p => String(p.id)));
+        state.jogadores.forEach(p => {
+            if (p?.id_jogador && globalIds.has(String(p.id_jogador)) && !seenIds.has(String(p.id))) {
+                matches.push(p);
+                seenIds.add(String(p.id));
+            }
+        });
+    }
 
     const scoreCandidate = (p) => {
         let score = 0;
@@ -10128,18 +10312,36 @@ const rerenderAfterMediaLoad = () => {
     }, 100);
 };
 
+const applyResolvedMediaToDom = (tableName, id, value) => {
+    if (typeof document === 'undefined' || !value) return;
+    if (String(value).includes('via.placeholder.com')) return;
+    const safeTable = String(tableName).replace(/"/g, '\\"');
+    const safeId = String(id).replace(/"/g, '\\"');
+    document.querySelectorAll(`img[data-media-table="${safeTable}"][data-media-id="${safeId}"]`).forEach(img => {
+        if (img && img.isConnected) {
+            img.src = value;
+            img.removeAttribute('data-media-pending');
+        }
+    });
+};
+
 const requestMedia = async (tableName, id) => {
     const syncTools = window.EstatleticoSync;
     const column = syncTools?.MEDIA_COLUMN[tableName];
     if (!column || id === undefined || id === null) return getMediaPlaceholder(tableName);
     const key = syncTools.mediaKey(tableName, id);
-    if (mediaValues.has(key)) return mediaValues.get(key) || getMediaPlaceholder(tableName);
+    if (mediaValues.has(key)) {
+        const cachedInRam = mediaValues.get(key) || '';
+        if (cachedInRam) applyResolvedMediaToDom(tableName, id, cachedInRam);
+        return cachedInRam || getMediaPlaceholder(tableName);
+    }
     if (mediaRequests.has(key)) return mediaRequests.get(key);
 
     const request = (async () => {
         const cached = await idbCache.get(`estatletico_media:${key}`);
         if (cached && Object.prototype.hasOwnProperty.call(cached, 'value')) {
             mediaValues.set(key, cached.value || '');
+            if (cached.value) applyResolvedMediaToDom(tableName, id, cached.value);
             return cached.value || getMediaPlaceholder(tableName);
         }
         if (!supabaseClient) return getMediaPlaceholder(tableName);
@@ -10152,6 +10354,7 @@ const requestMedia = async (tableName, id) => {
         const value = data?.[0]?.[column] || '';
         mediaValues.set(key, value);
         await idbCache.set(`estatletico_media:${key}`, { value });
+        if (value) applyResolvedMediaToDom(tableName, id, value);
         return value || getMediaPlaceholder(tableName);
     })();
     mediaRequests.set(key, request);
@@ -10252,7 +10455,10 @@ const renderChangedCadastroIfVisible = (table) => {
             return;
         }
         const tbody = document.getElementById(`table-body-${table}`);
-        if (tbody) tbody.innerHTML = renderTableRows(table);
+        if (tbody) {
+            tbody.innerHTML = renderTableRows(table);
+            hydrateCadastroMediaImages(tbody);
+        }
     }
 };
 
