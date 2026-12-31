@@ -253,3 +253,27 @@ test('não altera o comportamento da busca nas outras abas de cadastros', () => 
     assert.match(html, /Flamengo/);
     assert.doesNotMatch(html, /Cruzeiro/);
 });
+
+test('encontra técnicos cadastrados na listagem por múltiplos termos entre campos, sem acento e com pontuação', () => {
+    const h = createHarness([
+        ...sampleJogadores,
+        { id: 20, nome_completo: 'Antonio Ricardo Mohamed Matijevich', nome_guerra: 'El Turco', posicao: 'Técnico', temporada: '2022', nascimento: '1970-04-02', foto: '' },
+        { id: 21, nome_completo: 'Telê Santana da Silva', nome_guerra: 'Telê Santana', posicao: 'Tecnico', temporada: '1971', nascimento: '1931-07-26', foto: '' }
+    ]);
+
+    // Busca "Turco Mohamed" encontra registro onde "El Turco" está em nome_guerra e "Mohamed" em nome_completo
+    const turco = h.getFilteredCadastroRows('jogadores', 'Turco Mohamed', { temporada: '', posicao: '' });
+    assert.deepEqual(Array.from(turco.map(j => j.id)), [20]);
+
+    // Busca "tecnico" sem acento encontra ambos os técnicos (com e sem acento na posição)
+    const tecnicosBusca = h.getFilteredCadastroRows('jogadores', 'tecnico', { temporada: '', posicao: '' });
+    assert.deepEqual(Array.from(tecnicosBusca.map(j => j.id)), [20, 21]);
+
+    // Filtro de posição "Técnico" encontra ambos (inclusive posição sem acento)
+    const tecnicosPos = h.getFilteredCadastroRows('jogadores', '', { temporada: '', posicao: 'Técnico' });
+    assert.deepEqual(Array.from(tecnicosPos.map(j => j.id)), [20, 21]);
+
+    // Busca sem acento "Tele Santana" encontra "Telê Santana"
+    const tele = h.getFilteredCadastroRows('jogadores', 'Tele Santana', { temporada: '', posicao: '' });
+    assert.deepEqual(Array.from(tele.map(j => j.id)), [21]);
+});

@@ -1194,14 +1194,29 @@ const escapeCadastroOption = (value) => String(value ?? '')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
 
+const normalizeCadastroText = (value) => String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
 const getCadastroJogadoresPositions = (jogadores = state.jogadores, selectedPosicao = '') => {
+    const standardNormalized = new Set(CADASTRO_JOGADORES_POSICOES.map(normalizeCadastroText));
     const extras = new Set();
+    const extrasNormalized = new Set();
     (jogadores || []).forEach(j => {
         const pos = String(j?.posicao ?? '').trim();
-        if (pos && !CADASTRO_JOGADORES_POSICOES.includes(pos)) extras.add(pos);
+        const norm = normalizeCadastroText(pos);
+        if (pos && !standardNormalized.has(norm) && !extrasNormalized.has(norm)) {
+            extras.add(pos);
+            extrasNormalized.add(norm);
+        }
     });
     const normalizedSelected = String(selectedPosicao ?? '').trim();
-    if (normalizedSelected && !CADASTRO_JOGADORES_POSICOES.includes(normalizedSelected)) {
+    const selectedNorm = normalizeCadastroText(normalizedSelected);
+    if (normalizedSelected && !standardNormalized.has(selectedNorm) && !extrasNormalized.has(selectedNorm)) {
         extras.add(normalizedSelected);
     }
     return [...CADASTRO_JOGADORES_POSICOES, ...[...extras].sort((a, b) => a.localeCompare(b, 'pt-BR'))];
@@ -1232,32 +1247,43 @@ const getFilteredCadastroRows = (tab, filter, extraFilters = null) => {
     const dataset = [...(state[tab] || [])];
     // Sort alphabetically by primary display field
     dataset.sort((a, b) => {
-        const valA = (a.nome_guerra || a.nome || a.clube || a.campeonato || '').toLowerCase();
-        const valB = (b.nome_guerra || b.nome || b.clube || b.campeonato || '').toLowerCase();
+        const valA = (a.nome_guerra || a.nome_completo || a.nome || a.clube || a.campeonato || '').toLowerCase();
+        const valB = (b.nome_guerra || b.nome_completo || b.nome || b.clube || b.campeonato || '').toLowerCase();
         return valA.localeCompare(valB);
     });
 
     if (tab === 'jogadores') {
         const activeFilters = state.cadastroJogadoresFilters || { search: '', temporada: '', posicao: '' };
-        const searchQuery = String(filter !== undefined ? filter : activeFilters.search || '').trim().toLowerCase();
+        const searchQuery = String(filter !== undefined ? filter : activeFilters.search || '').trim();
+        const searchTokens = normalizeCadastroText(searchQuery).split(' ').filter(Boolean);
         const temporadaFilter = String(extraFilters?.temporada ?? activeFilters.temporada ?? '').trim().toLowerCase();
-        const posicaoFilter = String(extraFilters?.posicao ?? activeFilters.posicao ?? '').trim();
+        const posicaoFilterNorm = normalizeCadastroText(extraFilters?.posicao ?? activeFilters.posicao ?? '');
 
         return dataset.filter(item => {
             if (temporadaFilter && !String(item.temporada ?? '').trim().toLowerCase().includes(temporadaFilter)) return false;
-            if (posicaoFilter && String(item.posicao ?? '').trim() !== posicaoFilter) return false;
-            if (!searchQuery) return true;
-            const searchableText = Object.entries(item)
-                .filter(([key]) => key !== 'foto')
-                .map(([, value]) => value)
-                .join(' ')
-                .toLowerCase();
-            return searchableText.includes(searchQuery);
+            if (posicaoFilterNorm && normalizeCadastroText(item.posicao) !== posicaoFilterNorm) return false;
+            if (!searchTokens.length) return true;
+            const searchableText = normalizeCadastroText(
+                Object.entries(item)
+                    .filter(([key]) => key !== 'foto')
+                    .map(([, value]) => value)
+                    .join(' ')
+            );
+            return searchTokens.every(token => searchableText.includes(token));
         });
     }
 
-    const normalizedFilter = String(filter ?? '').toLowerCase();
-    return dataset.filter(item => Object.values(item).join(' ').toLowerCase().includes(normalizedFilter));
+    const normalizedTokens = normalizeCadastroText(filter ?? '').split(' ').filter(Boolean);
+    if (!normalizedTokens.length) return dataset;
+    return dataset.filter(item => {
+        const text = normalizeCadastroText(
+            Object.entries(item)
+                .filter(([key]) => key !== 'foto' && key !== 'escudo')
+                .map(([, value]) => value)
+                .join(' ')
+        );
+        return normalizedTokens.every(token => text.includes(token));
+    });
 };
 
 const refreshCadastroJogadoresFilterOptions = () => {
@@ -1417,7 +1443,7 @@ const renderTableRows = (tab, filter, extraFilters = null, preFilteredRows = nul
         if (tab === 'arbitros') cells = `<td><img src="${item.foto}" class="photo-preview"></td><td>${item.nome}</td><td>${item.federacao}</td>`;
         if (tab === 'jogadores') {
             const ageYear = parseInt(item.temporada) || new Date().getFullYear();
-            cells = `<td><img src="${item.foto}" class="photo-preview"></td><td>${item.nome_guerra}</td><td>${item.posicao}</td><td>${item.temporada}</td><td>${calculateAgeAtEndOfYear(item.nascimento, ageYear)}</td>`;
+            cells = `<td><img src="${item.foto}" class="photo-preview"></td><td>${item.nome_guerra || item.nome_completo || '-'}</td><td>${item.posicao || '-'}</td><td>${item.temporada || '-'}</td><td>${calculateAgeAtEndOfYear(item.nascimento, ageYear)}</td>`;
         }
         const actions = isAdmin()
             ? `<button class="action-btn" onclick="prepareEdit('${tab}', ${item.id})"><i class="fas fa-edit"></i></button><button class="action-btn" onclick="deleteItem('${tab}', ${item.id})"><i class="fas fa-trash-alt delete"></i></button>`
@@ -9110,7 +9136,17 @@ const getValidAtleticoCoachName = (rawName) => {
 const findCoachPhotoCandidates = (coachName, temporadaInicial = null, temporadaFinal = null) => {
     const targetKey = normalizeString(coachName);
     if (!targetKey || !Array.isArray(state.jogadores)) return [];
-    const matches = state.jogadores.filter(p => normalizeString(p?.nome_guerra) === targetKey);
+    let matches = state.jogadores.filter(p => normalizeString(p?.nome_guerra) === targetKey);
+    if (!matches.length) {
+        const tokenize = (text) => normalizeString(text).replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+        const targetTokens = tokenize(coachName);
+        if (targetTokens.length) {
+            matches = state.jogadores.filter(p => {
+                const fullText = normalizeString(`${p?.nome_guerra || ''} ${p?.nome_completo || ''}`).replace(/[^a-z0-9\s]/g, ' ');
+                return targetTokens.every(token => fullText.includes(token));
+            });
+        }
+    }
     if (!matches.length) return [];
 
     const scoreCandidate = (p) => {
