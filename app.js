@@ -9214,6 +9214,10 @@ const buildAtleticoCoachStints = (jogos) => {
 
 const filterAndAggregateCoachStints = (stints, filters = {}) => {
     const fTemporada = String(filters.temporada || '').trim();
+    const rawTempMin = String(filters.temporadaMin ?? '').trim();
+    const rawTempMax = String(filters.temporadaMax ?? '').trim();
+    const tempMin = rawTempMin !== '' ? parseInt(rawTempMin, 10) : null;
+    const tempMax = rawTempMax !== '' ? parseInt(rawTempMax, 10) : null;
     const fCampeonato = String(filters.campeonato || '').trim();
     const fTecnico = normalizeString(filters.tecnico || '').trim();
     const fUnidade = filters.periodoUnidade === 'anos' ? 'anos' : 'meses';
@@ -9233,7 +9237,10 @@ const filterAndAggregateCoachStints = (stints, filters = {}) => {
         if (maxVal !== null && !isNaN(maxVal) && displayedDuration > maxVal) return;
 
         const matchedGames = stint.games.filter(g => {
-            if (fTemporada && String(getGameSeasonYear(g)) !== fTemporada) return false;
+            const seasonYear = getGameSeasonYear(g);
+            if (fTemporada && String(seasonYear) !== fTemporada) return false;
+            if (tempMin !== null && !isNaN(tempMin) && seasonYear < tempMin) return false;
+            if (tempMax !== null && !isNaN(tempMax) && seasonYear > tempMax) return false;
             if (fCampeonato && String(g.campeonato || '') !== fCampeonato) return false;
             return true;
         });
@@ -9316,11 +9323,12 @@ const renderTecnicosPage = () => {
 
     const allStints = buildAtleticoCoachStints(state.jogos);
 
-    // Popula opções de Temporada (desc), Campeonato (asc) e Autocomplete de Técnico
+    // Popula opções de Temporada mínima/máxima (desc), Campeonato (asc) e Autocomplete de Técnico
     const seasons = [...new Set(allStints.flatMap(s => s.games.map(getGameSeasonYear)).filter(y => y > 0))]
         .sort((a, b) => b - a)
         .map(String);
-    populateSelectPreserveValue('tec-filter-temporada', seasons, 'Todas');
+    populateSelectPreserveValue('tec-filter-temporada-min', seasons, 'Mín.');
+    populateSelectPreserveValue('tec-filter-temporada-max', seasons, 'Máx.');
 
     const camps = [...new Set(allStints.flatMap(s => s.games.map(g => g.campeonato).filter(Boolean)))]
         .sort((a, b) => a.localeCompare(b, 'pt-BR'));
@@ -9336,7 +9344,7 @@ const renderTecnicosPage = () => {
     // Vincula eventos de filtro uma única vez
     const section = document.getElementById('tecnicos-section');
     if (section && !section.dataset.tecPageBound) {
-        ['tec-filter-temporada', 'tec-filter-campeonato', 'tec-filter-periodo-unidade'].forEach(id => {
+        ['tec-filter-temporada-min', 'tec-filter-temporada-max', 'tec-filter-campeonato', 'tec-filter-periodo-unidade'].forEach(id => {
             document.getElementById(id)?.addEventListener('change', () => {
                 state.tecnicosPage = 1;
                 renderTecnicosPage();
@@ -9357,7 +9365,8 @@ const renderTecnicosPage = () => {
     }
 
     const filters = {
-        temporada: document.getElementById('tec-filter-temporada')?.value || '',
+        temporadaMin: document.getElementById('tec-filter-temporada-min')?.value || '',
+        temporadaMax: document.getElementById('tec-filter-temporada-max')?.value || '',
         campeonato: document.getElementById('tec-filter-campeonato')?.value || '',
         tecnico: document.getElementById('tec-filter-tecnico')?.value || '',
         periodoMin: document.getElementById('tec-filter-periodo-min')?.value || '',
@@ -9518,7 +9527,7 @@ window.showTecnicoPassagemDetail = (stintId, row) => {
 };
 
 window.clearTecnicosPageFilters = () => {
-    ['tec-filter-temporada', 'tec-filter-campeonato', 'tec-filter-tecnico', 'tec-filter-periodo-min', 'tec-filter-periodo-max'].forEach(id => {
+    ['tec-filter-temporada-min', 'tec-filter-temporada-max', 'tec-filter-campeonato', 'tec-filter-tecnico', 'tec-filter-periodo-min', 'tec-filter-periodo-max'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = '';
     });

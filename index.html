@@ -1247,11 +1247,17 @@
 
             <div class="filters-card" style="margin-bottom: 1.5rem;">
                 <div class="form-grid tecnicos-filter-grid">
-                    <div class="form-group">
-                        <label for="tec-filter-temporada">Temporada</label>
-                        <select id="tec-filter-temporada">
-                            <option value="">Todas</option>
-                        </select>
+                    <div class="form-group tecnicos-temporada-group">
+                        <label>Temporada</label>
+                        <div class="tecnicos-range-controls">
+                            <select id="tec-filter-temporada-min" aria-label="Temporada mínima">
+                                <option value="">Mín.</option>
+                            </select>
+                            <span class="tecnicos-periodo-sep">até</span>
+                            <select id="tec-filter-temporada-max" aria-label="Temporada máxima">
+                                <option value="">Máx.</option>
+                            </select>
+                        </div>
                     </div>
                     <div class="form-group">
                         <label for="tec-filter-campeonato">Campeonato</label>

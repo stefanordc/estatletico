@@ -27,7 +27,8 @@ test('menu lateral inclui Técnicos imediatamente abaixo de Adversários e tabel
     assert.equal(doc.querySelector('.nav-item[data-page="tecnicos"] span').textContent.trim(), 'Técnicos');
 
     // Filtros exigidos
-    assert.ok(doc.getElementById('tec-filter-temporada'));
+    assert.ok(doc.getElementById('tec-filter-temporada-min'));
+    assert.ok(doc.getElementById('tec-filter-temporada-max'));
     assert.ok(doc.getElementById('tec-filter-campeonato'));
     assert.ok(doc.getElementById('tec-filter-tecnico'));
     assert.ok(doc.getElementById('tec-filter-periodo-min'));
@@ -272,14 +273,40 @@ test('página Técnicos separa passagens individuais, descarta interinos (<= 3 j
     assert.equal(rows.length, 1);
     assert.equal(rows[0].cells[7].textContent.trim(), '4'); // 4 jogos na Libertadores na 1ª passagem
 
-    // Testar filtro de Temporada = '2014'
+    // Testar filtro de intervalo de Temporadas (2013 a 2014 -> Cuca 1ª passagem com 1 jogo em 2013 + Levir Culpi em 2014)
     dom.window.__api.clearTecnicosPageFilters();
-    doc.getElementById('tec-filter-temporada').value = '2014';
+    doc.getElementById('tec-filter-temporada-min').value = '2013';
+    doc.getElementById('tec-filter-temporada-max').value = '2014';
+    dom.window.__api.renderTecnicosPage();
+    rows = doc.querySelectorAll('#table-body-tecnicos-atletico tr');
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].cells[2].textContent.trim(), 'Levir Culpi');
+    assert.equal(rows[0].cells[7].textContent.trim(), '4');
+    assert.equal(rows[0].cells[15].textContent.trim(), '4'); // 4 jogos sem marcar gol (CG)
+    assert.match(rows[1].cells[2].textContent.trim(), /Cuca.*1ª passagem/);
+    assert.equal(rows[1].cells[7].textContent.trim(), '1'); // apenas 1 jogo em 2013
+
+    // Apenas temporada mínima = 2021 -> apenas Cuca 2ª passagem
+    doc.getElementById('tec-filter-temporada-min').value = '2021';
+    doc.getElementById('tec-filter-temporada-max').value = '';
     dom.window.__api.renderTecnicosPage();
     rows = doc.querySelectorAll('#table-body-tecnicos-atletico tr');
     assert.equal(rows.length, 1);
-    assert.equal(rows[0].cells[2].textContent.trim(), 'Levir Culpi');
-    assert.equal(rows[0].cells[15].textContent.trim(), '4'); // 4 jogos sem marcar gol (CG)
+    assert.match(rows[0].cells[2].textContent.trim(), /Cuca.*2ª passagem/);
+
+    // Apenas temporada máxima = 2012 -> apenas Cuca 1ª passagem (7 jogos em 2012)
+    doc.getElementById('tec-filter-temporada-min').value = '';
+    doc.getElementById('tec-filter-temporada-max').value = '2012';
+    dom.window.__api.renderTecnicosPage();
+    rows = doc.querySelectorAll('#table-body-tecnicos-atletico tr');
+    assert.equal(rows.length, 1);
+    assert.match(rows[0].cells[2].textContent.trim(), /Cuca.*1ª passagem/);
+    assert.equal(rows[0].cells[7].textContent.trim(), '7');
+
+    // Limpar filtros zera temporada mínima e máxima
+    dom.window.__api.clearTecnicosPageFilters();
+    assert.equal(doc.getElementById('tec-filter-temporada-min').value, '');
+    assert.equal(doc.getElementById('tec-filter-temporada-max').value, '');
 
     dom.window.close();
 });

@@ -3708,16 +3708,29 @@ html, body {
     .csv-link-picker { min-width: 0; flex: 1 1 100%; }
     .csv-resolver-btn { flex: 1 1 auto; justify-content: center; min-height: 40px; }
     .csv-link-input { min-height: 40px; font-size: 16px; }
-    .tecnicos-periodo-controls { flex-wrap: wrap; }
+    .tecnicos-periodo-controls,
+    .tecnicos-range-controls { flex-wrap: wrap; }
     .tecnicos-periodo-controls input,
-    .tecnicos-periodo-controls select { flex: 1 1 90px; }
+    .tecnicos-periodo-controls select,
+    .tecnicos-range-controls select { flex: 1 1 90px; }
 }
 
 /* Página Técnicos (Atlético) */
 .tecnicos-filter-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(280px, 1.6fr);
+    grid-template-columns: minmax(210px, 1.2fr) minmax(160px, 1fr) minmax(160px, 1fr) minmax(260px, 1.45fr);
     gap: 1rem;
     align-items: end;
+}
+
+.tecnicos-range-controls {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.tecnicos-range-controls select {
+    flex: 1 1 80px;
+    min-width: 0;
 }
 
 .tecnicos-periodo-controls {
@@ -3771,7 +3784,7 @@ html, body {
     color: var(--text-muted);
 }
 
-@media (max-width: 1180px) {
+@media (max-width: 1280px) {
     .tecnicos-filter-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
