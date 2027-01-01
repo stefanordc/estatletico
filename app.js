@@ -7544,6 +7544,14 @@ const handleSearch = (tab) => {
         });
     });
 };
+// Depois de colar a imagem, o foco vai para o botão de salvar: basta dar Enter.
+// Se o usuário já saiu da área de colagem, o foco dele é respeitado.
+const focusSaveButtonAfterPaste = (area) => {
+    if (document.activeElement !== area) return;
+    const saveButton = area.closest('form')?.querySelector('button[type="submit"]')
+        || area.closest('#quick-add-modal')?.querySelector('.flex-end .btn-primary');
+    saveButton?.focus();
+};
 const setupPasteHandler = (areaId, inputId) => {
     const area = document.getElementById(areaId); const input = document.getElementById(inputId);
     if(!area || !input) return;
@@ -7556,6 +7564,7 @@ const setupPasteHandler = (areaId, inputId) => {
                 const compressed = await compressImage(ev.target.result);
                 input.value = compressed;
                 area.innerHTML = `<img src="${compressed}" style="max-height:80px;">`;
+                focusSaveButtonAfterPaste(area);
             };
             r.readAsDataURL(item.getAsFile());
         }
