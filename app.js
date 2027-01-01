@@ -7618,16 +7618,34 @@ const setupAutofillHandler = () => {
         }
     };
 
+    // A foto fica fora da carga principal: é buscada sob demanda e pode estar
+    // salva apenas no cadastro de outra temporada do mesmo jogador.
     const buscarFoto = async (jogador, requestVersion, nomeNormalizado) => {
-        if (!jogador?.id || !canFill(fields.foto, 'foto')) return;
-        try {
-            const response = await supabaseClient.from('jogadores').select('foto').eq('id', jogador.id).limit(1);
-            const foto = response.data?.[0]?.foto;
-            if (requestVersion !== lookupVersion || normalizePlayerLookupName(nameInp.value) !== nomeNormalizado || !canFill(fields.foto, foto)) return;
-            preencherDados({ foto });
-        } catch (error) {
-            console.warn('Não foi possível carregar a foto do jogador encontrado.', error);
+        const buscaAtual = () => requestVersion === lookupVersion
+            && normalizePlayerLookupName(nameInp.value) === nomeNormalizado
+            && canFill(fields.foto, 'foto');
+        for (const candidato of getPlayerPhotoCandidates(jogador, state.jogadores)) {
+            if (!buscaAtual()) return;
+            try {
+                const foto = await requestMedia('jogadores', candidato.id);
+                if (!isUsablePlayerPhoto(foto)) continue;
+                if (buscaAtual()) preencherDados({ foto });
+                return;
+            } catch (error) {
+                console.warn('Não foi possível carregar a foto do jogador encontrado.', error);
+            }
         }
+    };
+
+    // Ao trocar o nome, a foto preenchida para o jogador anterior não pode
+    // permanecer no formulário e ser salva no jogador errado.
+    const limparFotoAutomatica = () => {
+        const elFoto = fields.foto;
+        if (!elFoto || elFoto.dataset.autofillApplied !== 'true' || elFoto.dataset.autofillDirty === 'true') return;
+        elFoto.value = '';
+        delete elFoto.dataset.autofillApplied;
+        const fotoArea = document.getElementById('paste-area-jogador');
+        if (fotoArea) fotoArea.textContent = 'Ctrl+V';
     };
 
     const localizarJogador = async (nomeDigitado, nomeNormalizado) => {
@@ -7677,6 +7695,7 @@ const setupAutofillHandler = () => {
         const nomeDigitado = nameInp.value.trim();
         const nomeNormalizado = normalizePlayerLookupName(nomeDigitado);
         cachedLookup = { nome: nomeNormalizado, promise: null, jogador: null };
+        limparFotoAutomatica();
         if (nomeNormalizado.length < 3) {
             nameInp.removeAttribute('aria-busy');
             return;
@@ -7704,7 +7723,7 @@ const setupAutofillHandler = () => {
                 : await iniciarBusca(nomeDigitado, nomeNormalizado);
             if (requestVersion !== lookupVersion || normalizePlayerLookupName(nameInp.value) !== nomeNormalizado || !jogador) return;
             preencherDados(jogador);
-            if (!jogador.foto) void buscarFoto(jogador, requestVersion, nomeNormalizado);
+            if (!isUsablePlayerPhoto(fields.foto?.value)) void buscarFoto(jogador, requestVersion, nomeNormalizado);
             showToast(`Dados encontrados para ${jogador.nome_completo} — preenchidos automaticamente.`, 'success');
         } catch (error) {
             console.warn('Não foi possível buscar os dados do jogador para preenchimento automático.', error);
