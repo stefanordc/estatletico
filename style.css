@@ -1749,19 +1749,19 @@ td.actions .action-btn {
     text-align: left;
 }
 
-#jogos-table.data-table th:nth-child(4),
-#jogos-table.data-table td:nth-child(4) {
+#jogos-table.data-table th:nth-child(5),
+#jogos-table.data-table td:nth-child(5) {
     text-align: center; /* Placar */
 }
 
-#jogos-table.data-table th:nth-child(7),
-#jogos-table.data-table td:nth-child(7),
 #jogos-table.data-table th:nth-child(8),
 #jogos-table.data-table td:nth-child(8),
 #jogos-table.data-table th:nth-child(9),
 #jogos-table.data-table td:nth-child(9),
 #jogos-table.data-table th:nth-child(10),
-#jogos-table.data-table td:nth-child(10) {
+#jogos-table.data-table td:nth-child(10),
+#jogos-table.data-table th:nth-child(11),
+#jogos-table.data-table td:nth-child(11) {
     text-align: right; /* Público, Renda, Ticket Médio, Ações */
 }
 

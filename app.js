@@ -3139,6 +3139,7 @@ const renderJogos = () => {
     const tableBody = document.getElementById('table-body-jogos');
     const fTemp = document.getElementById('filter-temporada').value;
     const fCamp = document.getElementById('filter-campeonato').value;
+    const fRod = document.getElementById('filter-rodada').value;
     const fCasa = document.getElementById('filter-casa').value;
     const fFora = document.getElementById('filter-fora').value;
     const fEst = document.getElementById('filter-estadio').value;
@@ -3150,6 +3151,15 @@ const renderJogos = () => {
     let filtered = [...state.jogos];
     if (fTemp) filtered = filtered.filter(j => (j.temporada || j.data?.substring(0, 4) || '').toString().toLowerCase().includes(fTemp.toLowerCase()));
     if (fCamp) filtered = filtered.filter(j => (j.campeonato || '').toString().toLowerCase().includes(fCamp.toLowerCase()));
+    // Valor exato quando a rodada/fase existe ("1ª rodada" não traz a 11ª;
+    // "Final" não traz "Semifinal"); senão, busca parcial enquanto se digita.
+    const rodadas = new Set(state.jogos.map(j => (j.rodada || '').toString().trim().toLowerCase()));
+    const matchRodada = (jogo, termo) => {
+        const busca = termo.trim().toLowerCase();
+        const rodada = (jogo.rodada || '').toString().trim().toLowerCase();
+        return rodadas.has(busca) ? rodada === busca : rodada.includes(busca);
+    };
+    if (fRod) filtered = filtered.filter(j => matchRodada(j, fRod));
     if (fCasa) filtered = filtered.filter(j => (j.casa || '').toString().toLowerCase().includes(fCasa.toLowerCase()));
     if (fFora) filtered = filtered.filter(j => (j.fora || '').toString().toLowerCase().includes(fFora.toLowerCase()));
     if (fEst) filtered = filtered.filter(j => (j.estadio || '').toString().toLowerCase().includes(fEst.toLowerCase()));
@@ -3170,6 +3180,7 @@ const renderJogos = () => {
         return {
             temporada: excludeId === 'filter-temporada' ? '' : document.getElementById('filter-temporada').value,
             campeonato: excludeId === 'filter-campeonato' ? '' : document.getElementById('filter-campeonato').value,
+            rodada: excludeId === 'filter-rodada' ? '' : document.getElementById('filter-rodada').value,
             casa: excludeId === 'filter-casa' ? '' : document.getElementById('filter-casa').value,
             fora: excludeId === 'filter-fora' ? '' : document.getElementById('filter-fora').value,
             estadio: excludeId === 'filter-estadio' ? '' : document.getElementById('filter-estadio').value,
@@ -3185,6 +3196,7 @@ const renderJogos = () => {
         state.jogos.forEach(j => {
             const match = (!others.temporada || (j.temporada || j.data?.substring(0, 4) || '').toString().toLowerCase().includes(others.temporada.toLowerCase())) &&
                           (!others.campeonato || (j.campeonato || '').toString().toLowerCase().includes(others.campeonato.toLowerCase())) &&
+                          (!others.rodada || matchRodada(j, others.rodada)) &&
                           (!others.casa || (j.casa || '').toString().toLowerCase().includes(others.casa.toLowerCase())) &&
                           (!others.fora || (j.fora || '').toString().toLowerCase().includes(others.fora.toLowerCase())) &&
                           (!others.estadio || (j.estadio || '').toString().toLowerCase().includes(others.estadio.toLowerCase())) &&
@@ -3195,6 +3207,7 @@ const renderJogos = () => {
             if (!match) return;
             if (id === 'filter-temporada' && j.temporada) values.add(j.temporada);
             else if (id === 'filter-campeonato' && j.campeonato) values.add(j.campeonato);
+            else if (id === 'filter-rodada' && j.rodada) values.add(j.rodada);
             else if (id === 'filter-casa' && j.casa) values.add(j.casa);
             else if (id === 'filter-fora' && j.fora) values.add(j.fora);
             else if (id === 'filter-estadio' && j.estadio) values.add(j.estadio);
@@ -3209,6 +3222,7 @@ const renderJogos = () => {
     const cascadingFilter = (field, values) => (item) => values.has(item[field]);
     const validTemporadas = cascadingValues('filter-temporada');
     const validCampeonatos = cascadingValues('filter-campeonato');
+    const validRodadas = cascadingValues('filter-rodada');
     const validCasas = cascadingValues('filter-casa');
     const validForas = cascadingValues('filter-fora');
     const validEstadios = cascadingValues('filter-estadio');
@@ -3218,6 +3232,7 @@ const renderJogos = () => {
 
     setupAutocomplete('filter-temporada', 'jogos', 'temporada', cascadingFilter('temporada', validTemporadas), null, false);
     setupAutocomplete('filter-campeonato', 'jogos', 'campeonato', cascadingFilter('campeonato', validCampeonatos), null, false);
+    setupAutocomplete('filter-rodada', 'jogos', 'rodada', cascadingFilter('rodada', validRodadas), null, false);
     setupAutocomplete('filter-casa', 'adversarios', 'clube', cascadingFilter('clube', validCasas), null, false);
     setupAutocomplete('filter-fora', 'adversarios', 'clube', cascadingFilter('clube', validForas), null, false);
     setupAutocomplete('filter-estadio', 'estadios', 'nome', cascadingFilter('nome', validEstadios), null, false);
@@ -3226,7 +3241,7 @@ const renderJogos = () => {
     setupAutocomplete('filter-var', 'arbitros', 'nome', cascadingFilter('nome', validVars), null, false);
 
     // Bind inputs to re-filter
-    ['filter-temporada', 'filter-campeonato', 'filter-casa', 'filter-fora', 'filter-estadio', 'filter-arbitro', 'filter-assistente', 'filter-var', 'filter-publico-max'].forEach(id => {
+    ['filter-temporada', 'filter-campeonato', 'filter-rodada', 'filter-casa', 'filter-fora', 'filter-estadio', 'filter-arbitro', 'filter-assistente', 'filter-var', 'filter-publico-max'].forEach(id => {
         const el = document.getElementById(id);
         if (el && !el.dataset.filterBound) {
             el.addEventListener('input', () => {
@@ -3241,7 +3256,7 @@ const renderJogos = () => {
     const clearBtn = document.getElementById('btn-clear-filters');
     if (clearBtn && !clearBtn.dataset.bound) {
         clearBtn.onclick = () => {
-            ['filter-temporada', 'filter-campeonato', 'filter-casa', 'filter-fora', 'filter-estadio', 'filter-arbitro', 'filter-assistente', 'filter-var', 'filter-publico-max'].forEach(id => {
+            ['filter-temporada', 'filter-campeonato', 'filter-rodada', 'filter-casa', 'filter-fora', 'filter-estadio', 'filter-arbitro', 'filter-assistente', 'filter-var', 'filter-publico-max'].forEach(id => {
                 const el = document.getElementById(id);
                 if (el) el.value = '';
             });
@@ -3258,7 +3273,7 @@ const renderJogos = () => {
         const adminActions = isAdmin()
             ? `<button class="action-btn" onclick="editJogo(${j.id})" title="Editar"><i class="fas fa-edit"></i></button><button class="action-btn" onclick="deleteJogo(${j.id})" title="Excluir"><i class="fas fa-trash-alt delete"></i></button>`
             : '';
-        return `<tr><td>${j.data.split('-').reverse().join('/')}</td><td>${j.campeonato}</td><td>${j.casa}</td><td><strong>${j.golsCasa} x ${j.golsFora}</strong></td><td>${j.fora}</td><td>${j.arbitro}</td><td>${pub}</td><td>${ren}</td><td>${tic}</td><td class="actions"><button class="action-btn view-btn" onclick="showJogoDetail(${j.id}, event)" title="Visualizar Detalhes"><i class="fas fa-search"></i></button>${adminActions}</td></tr>`;
+        return `<tr><td>${j.data.split('-').reverse().join('/')}</td><td>${j.campeonato}</td><td>${j.rodada || '-'}</td><td>${j.casa}</td><td><strong>${j.golsCasa} x ${j.golsFora}</strong></td><td>${j.fora}</td><td>${j.arbitro}</td><td>${pub}</td><td>${ren}</td><td>${tic}</td><td class="actions"><button class="action-btn view-btn" onclick="showJogoDetail(${j.id}, event)" title="Visualizar Detalhes"><i class="fas fa-search"></i></button>${adminActions}</td></tr>`;
     }).join('');
 };
 
@@ -7746,7 +7761,7 @@ document.getElementById('btn-novo-jogo')?.addEventListener('click', () => {
     if (!requireAdmin('Apenas o administrador pode cadastrar jogos.')) return;
     renderNovoJogoPage();
 });
-['filter-temporada', 'filter-campeonato', 'filter-casa', 'filter-fora', 'filter-estadio', 'filter-arbitro', 'filter-publico-min', 'filter-publico-max'].forEach(id => {
+['filter-temporada', 'filter-campeonato', 'filter-rodada', 'filter-casa', 'filter-fora', 'filter-estadio', 'filter-arbitro', 'filter-publico-min', 'filter-publico-max'].forEach(id => {
     document.getElementById(id)?.addEventListener('change', () => scheduleInputRender('jogos', renderJogos));
 });
 ['elenco-filter-temporada', 'elenco-filter-posicao', 'elenco-filter-status', 'elenco-filter-nome', 'elenco-filter-nacionalidade'].forEach(id => document.getElementById(id)?.addEventListener('change', renderElenco));
@@ -9988,6 +10003,12 @@ function sortInternal(data, tableId) {
     if (state.sortConfig.tableId === tableId && state.sortConfig.column) {
         const { column, direction } = state.sortConfig;
         
+        // Rodada/fase é texto livre: ordem natural (2ª antes de 10ª, depois as fases).
+        if (column === 'rodada') {
+            const sign = direction === 'asc' ? 1 : -1;
+            return data.sort((a, b) => sign * String(a.rodada || '').localeCompare(String(b.rodada || ''), 'pt-BR', { numeric: true, sensitivity: 'base' }));
+        }
+
         data.sort((a, b) => {
             let valA = a[column];
             let valB = b[column];
@@ -10924,7 +10945,7 @@ window.toggleDashCurrentSeason = () => {
 
 // --- GLOBAL RESET FILTERS ---
 window.clearJogosFilters = () => {
-    ['filter-temporada', 'filter-campeonato', 'filter-casa', 'filter-fora', 'filter-estadio', 'filter-arbitro', 'filter-assistente', 'filter-var', 'filter-publico-max'].forEach(id => {
+    ['filter-temporada', 'filter-campeonato', 'filter-rodada', 'filter-casa', 'filter-fora', 'filter-estadio', 'filter-arbitro', 'filter-assistente', 'filter-var', 'filter-publico-max'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = '';
     });

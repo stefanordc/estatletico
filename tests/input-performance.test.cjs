@@ -420,7 +420,7 @@ test('filtro encadeado de arbitragem nao varre todos os jogos por sugestao', () 
 
 test('filtro encadeado de jogos nao varre partidas por sugestao', () => {
   const filterIds = [
-    'temporada', 'campeonato', 'casa', 'fora', 'estadio',
+    'temporada', 'campeonato', 'rodada', 'casa', 'fora', 'estadio',
     'arbitro', 'assistente', 'var', 'publico-max'
   ];
   const filters = filterIds.map(id => `<input id="filter-${id}">`).join('');

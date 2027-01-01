@@ -473,6 +473,10 @@
                         <input type="text" id="filter-campeonato" placeholder="Ex: Mineiro">
                     </div>
                     <div class="form-group">
+                        <label>Rodada/Fase</label>
+                        <input type="text" id="filter-rodada" placeholder="Ex: 1ª rodada, Final">
+                    </div>
+                    <div class="form-group">
                         <label>Casa</label>
                         <input type="text" id="filter-casa" placeholder="Time Mandante">
                     </div>
@@ -512,6 +516,7 @@
                             <tr>
                                 <th style="cursor:pointer;" onclick="sortTable(event, 'data', 'string')">Data <i class="fas fa-sort"></i></th>
                                 <th style="cursor:pointer;" onclick="sortTable(event, 'campeonato', 'string')">Campeonato <i class="fas fa-sort"></i></th>
+                                <th style="cursor:pointer;" onclick="sortTable(event, 'rodada', 'string')">Rodada/Fase <i class="fas fa-sort"></i></th>
                                 <th style="cursor:pointer;" onclick="sortTable(event, 'casa', 'string')">Casa <i class="fas fa-sort"></i></th>
                                 <th style="cursor:pointer;" onclick="sortTable(event, 'placar', 'string')">Placar <i class="fas fa-sort"></i></th>
                                 <th style="cursor:pointer;" onclick="sortTable(event, 'fora', 'string')">Fora <i class="fas fa-sort"></i></th>
