@@ -7,7 +7,7 @@ const { JSDOM } = require('jsdom');
 
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const app = read('app.js');
-const handler = app.slice(app.indexOf('const setupAutofillHandler = '), app.indexOf('// INITIAL LISTENERS'));
+const handler = app.slice(app.indexOf('const focusSaveButtonFrom = '), app.indexOf('// INITIAL LISTENERS'));
 const PLACEHOLDER = 'https://via.placeholder.com/150';
 const FOTO = 'data:image/jpeg;base64,QUJD';
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -20,9 +20,9 @@ const row = (id, temporada, extra = {}) => ({
 });
 
 const setup = (players, photos, delay = 0) => {
-    const dom = new JSDOM(`<input id="input-nome-completo"><input id="input-nome-guerra"><input id="input-posicao">
+    const dom = new JSDOM(`<form><input id="input-nome-completo"><input id="input-nome-guerra"><input id="input-posicao">
         <input id="input-nacionalidade" value="Brasil"><input id="input-nascimento">
-        <div id="paste-area-jogador">Ctrl+V</div><input type="hidden" id="foto-input-jogador">`, { runScripts: 'outside-only' });
+        <div id="paste-area-jogador">Ctrl+V</div><input type="hidden" id="foto-input-jogador"><button type="submit" id="salvar">Cadastrar</button></form>`, { runScripts: 'outside-only' });
     const w = dom.window;
     w.state = { jogadores: players };
     w.requested = [];
@@ -32,7 +32,7 @@ const setup = (players, photos, delay = 0) => {
     w.eval(`${read('player-autofill-utils.js')}\n${handler}\nsetupAutofillHandler();`);
     const el = id => w.document.getElementById(id);
     const type = name => { el('input-nome-completo').value = name; el('input-nome-completo').dispatchEvent(new w.Event('input')); };
-    return { w, el, type, next: () => el('input-nome-guerra').dispatchEvent(new w.Event('focus')) };
+    return { w, el, type, next: () => el('input-nome-guerra').focus() };
 };
 
 test('autopreenchimento busca a foto real em vez de usar o placeholder', async () => {
@@ -78,4 +78,43 @@ test('foto colada durante a busca não é substituída', async () => {
     f.el('foto-input-jogador').value = 'colada';
     await wait(60);
     assert.equal(f.el('foto-input-jogador').value, 'colada');
+});
+
+test('jogador já cadastrado: foco vai ao botão de salvar somente depois de a foto carregar', async () => {
+    const f = setup([row(1, '1994')], { 1: FOTO }, 40);
+    f.type('Valdir Benedito'); f.next(); await wait(10);
+    assert.equal(f.w.document.activeElement.id, 'input-nome-guerra');
+    await wait(70);
+    assert.equal(f.el('foto-input-jogador').value, FOTO);
+    assert.equal(f.w.document.activeElement.id, 'salvar');
+});
+
+test('jogador cadastrado sem foto também leva o foco ao botão de salvar', async () => {
+    const f = setup([row(1, '1994')], {});
+    f.type('Valdir Benedito'); f.next(); await wait(30);
+    assert.equal(f.w.document.activeElement.id, 'salvar');
+});
+
+test('permite voltar ao nome de guerra sem o foco ser desviado de novo', async () => {
+    const f = setup([row(1, '1994')], { 1: FOTO });
+    f.type('Valdir Benedito'); f.next(); await wait(30);
+    f.next(); await wait(30);
+    assert.equal(f.w.document.activeElement.id, 'input-nome-guerra');
+});
+
+test('não desvia o foco na edição, nem para jogador novo, nem se o usuário mudou de campo', async () => {
+    const edit = setup([row(1, '1994')], { 1: FOTO });
+    edit.w.state.editingId = 1;
+    edit.type('Valdir Benedito'); edit.next(); await wait(30);
+    assert.equal(edit.w.document.activeElement.id, 'input-nome-guerra');
+
+    const novo = setup([row(1, '1994')], { 1: FOTO });
+    novo.w.supabaseClient = null;
+    novo.type('Jogador Inédito'); novo.next(); await wait(30);
+    assert.equal(novo.w.document.activeElement.id, 'input-nome-guerra');
+
+    const moved = setup([row(1, '1994')], { 1: FOTO }, 30);
+    moved.type('Valdir Benedito'); moved.next(); await wait(5);
+    moved.el('input-posicao').focus(); await wait(60);
+    assert.equal(moved.w.document.activeElement.id, 'input-posicao');
 });

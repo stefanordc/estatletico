@@ -7544,12 +7544,12 @@ const handleSearch = (tab) => {
         });
     });
 };
-// Depois de colar a imagem, o foco vai para o botão de salvar: basta dar Enter.
-// Se o usuário já saiu da área de colagem, o foco dele é respeitado.
-const focusSaveButtonAfterPaste = (area) => {
-    if (document.activeElement !== area) return;
-    const saveButton = area.closest('form')?.querySelector('button[type="submit"]')
-        || area.closest('#quick-add-modal')?.querySelector('.flex-end .btn-primary');
+// Leva o foco ao botão de salvar: basta dar Enter.
+// Se o usuário já saiu do elemento de origem, o foco dele é respeitado.
+const focusSaveButtonFrom = (origin) => {
+    if (!origin || document.activeElement !== origin) return;
+    const saveButton = origin.closest('form')?.querySelector('button[type="submit"]')
+        || origin.closest('#quick-add-modal')?.querySelector('.flex-end .btn-primary');
     saveButton?.focus();
 };
 const setupPasteHandler = (areaId, inputId) => {
@@ -7564,7 +7564,7 @@ const setupPasteHandler = (areaId, inputId) => {
                 const compressed = await compressImage(ev.target.result);
                 input.value = compressed;
                 area.innerHTML = `<img src="${compressed}" style="max-height:80px;">`;
-                focusSaveButtonAfterPaste(area);
+                focusSaveButtonFrom(area);
             };
             r.readAsDataURL(item.getAsFile());
         }
@@ -7576,6 +7576,7 @@ const setupAutofillHandler = () => {
     if (!nameInp) return;
     let lookupTimer;
     let lookupVersion = 0;
+    let focoDirecionado = false;
     const fields = {
         nome_guerra: document.getElementById('input-nome-guerra'),
         posicao: document.getElementById('input-posicao'),
@@ -7700,6 +7701,7 @@ const setupAutofillHandler = () => {
 
     const prepararBusca = () => {
         lookupVersion += 1;
+        focoDirecionado = false;
         clearTimeout(lookupTimer);
         const nomeDigitado = nameInp.value.trim();
         const nomeNormalizado = normalizePlayerLookupName(nomeDigitado);
@@ -7732,8 +7734,15 @@ const setupAutofillHandler = () => {
                 : await iniciarBusca(nomeDigitado, nomeNormalizado);
             if (requestVersion !== lookupVersion || normalizePlayerLookupName(nameInp.value) !== nomeNormalizado || !jogador) return;
             preencherDados(jogador);
-            if (!isUsablePlayerPhoto(fields.foto?.value)) void buscarFoto(jogador, requestVersion, nomeNormalizado);
             showToast(`Dados encontrados para ${jogador.nome_completo} — preenchidos automaticamente.`, 'success');
+            // Espera a foto antes de liberar o Enter, para não salvar sem ela.
+            if (!isUsablePlayerPhoto(fields.foto?.value)) await buscarFoto(jogador, requestVersion, nomeNormalizado);
+            // Só direciona uma vez por nome e nunca na edição: assim ainda é
+            // possível voltar ao campo para corrigir o nome de guerra.
+            if (requestVersion !== lookupVersion || state.editingId || focoDirecionado
+                || fields.nome_guerra.dataset.autofillDirty === 'true') return;
+            focoDirecionado = true;
+            focusSaveButtonFrom(fields.nome_guerra);
         } catch (error) {
             console.warn('Não foi possível buscar os dados do jogador para preenchimento automático.', error);
         }

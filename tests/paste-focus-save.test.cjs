@@ -6,7 +6,7 @@ const path = require('node:path');
 const { JSDOM } = require('jsdom');
 
 const app = fs.readFileSync(path.join(__dirname, '../app.js'), 'utf8');
-const source = app.slice(app.indexOf('const focusSaveButtonAfterPaste = '), app.indexOf('const normalizeStr = '));
+const source = app.slice(app.indexOf('const focusSaveButtonFrom = '), app.indexOf('const normalizeStr = '));
 const FOTO = 'data:image/jpeg;base64,QUJD';
 const FIELDS = '<div id="area">Ctrl+V</div><input type="hidden" id="foto"><textarea id="obs"></textarea>';
 
