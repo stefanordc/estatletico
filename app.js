@@ -1539,6 +1539,8 @@ const renderJogadores = () => {
         else state.jogadores.push(item);
 
         saveData('jogadores', [item]); renderTab('jogadores');
+        // Deixa o formulário pronto para o próximo cadastro.
+        document.getElementById('input-nome-completo')?.focus();
     });
     document.getElementById('cad-filter-temporada')?.addEventListener('input', (e) => {
         state.cadastroJogadoresFilters.temporada = e.target.value;
