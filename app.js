@@ -7833,7 +7833,7 @@ document.getElementById('stt-filter-tecnico')?.addEventListener('input', debounc
     });
 });
 
-document.getElementById('export-csv')?.addEventListener('click', () => { let csv = 'Data,Campeonato,Casa,Placar,Fora,Árbitro,Público,Renda\n'; state.jogos.forEach(j => { csv += `${j.data},${j.campeonato},${j.casa},${j.golsCasa}x${j.golsFora},${j.fora},${j.arbitro},${j.publico},${j.renda}\n`; }); const blob = new Blob([csv], { type: 'text/csv' }); const url = window.URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'jogos.csv'; a.click(); });
+document.getElementById('export-csv')?.addEventListener('click', () => { let csv = 'Data,Campeonato,Rodada/Fase,Casa,Placar,Fora,Árbitro,Público,Renda\n'; state.jogos.forEach(j => { csv += `${j.data},${j.campeonato},"${String(j.rodada || '').replace(/"/g, '""')}",${j.casa},${j.golsCasa}x${j.golsFora},${j.fora},${j.arbitro},${j.publico},${j.renda}\n`; }); const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }); const url = window.URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'jogos.csv'; a.click(); });
 document.getElementById('export-artilheiros-csv')?.addEventListener('click', () => {
     // Basic export for artilheiros
     alert('Artilheiros exportados com sucesso! (Funcionalidade demonstrativa)');

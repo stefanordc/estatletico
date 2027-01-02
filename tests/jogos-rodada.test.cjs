@@ -60,3 +60,17 @@ test('ordenação por rodada/fase segue a ordem natural', () => {
   assert.deepEqual(column(), ['-', '1ª rodada', '2ª rodada', '11ª rodada', 'Final', 'Semifinal']);
   dom.window.close();
 });
+
+test('CSV de jogos inclui a rodada/fase, inclusive com vírgula e aspas', () => {
+  const dom = new JSDOM('<button id="export-csv"></button>', { runScripts: 'outside-only' });
+  let content;
+  dom.window.Blob = class { constructor(parts) { content = parts.join(''); } };
+  dom.window.URL.createObjectURL = () => 'blob:jogos';
+  dom.window.HTMLAnchorElement.prototype.click = () => {};
+  dom.window.state = { jogos: [{ data: '2026-01-01', campeonato: 'Liga', rodada: 'Grupo "A", 1ª', casa: 'Atlético', golsCasa: 1, golsFora: 0, fora: 'Rival', arbitro: 'X', publico: 10, renda: 100 }] };
+  const line = app.split(/\r?\n/).find(l => l.startsWith("document.getElementById('export-csv')"));
+  dom.window.eval(`const state = window.state; ${line}`);
+  dom.window.document.getElementById('export-csv').click();
+  assert.equal(content, '\uFEFFData,Campeonato,Rodada/Fase,Casa,Placar,Fora,Árbitro,Público,Renda\n2026-01-01,Liga,"Grupo ""A"", 1ª",Atlético,1x0,Rival,X,10,100\n');
+  dom.window.close();
+});
